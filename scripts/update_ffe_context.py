@@ -81,7 +81,7 @@ def scan(features, products, end):
         expiry=utc(p["expired_utc"]) if p.get("expired_utc") else issued+timedelta(hours=24)
         r={"initial_seen":False, "products_seen":0, "issued_utc":p["issued_utc"],
            "initial_expiry_utc":p.get("expired_utc"), "last_product_utc":None, "lifecycle_end_utc":iso(expiry),
-           "declaration":None}
+           "declaration":None, "ambiguous_evidence":False}
         records[uid]=r
         by_key[(p["wfo"],int(p["etn"]))].append((uid,issued,r))
     for when,filename,pil,text in products:
@@ -108,7 +108,9 @@ def scan(features, products, end):
                     exact=[x for x in matches if x[1]==vtime(start,when)]
                     if len(exact)==1: matches=exact
                 if len(matches)!=1:
-                    if len(matches)>1 and evidence: diagnostic["ambiguous_vtec"]+=1
+                    if len(matches)>1 and evidence:
+                        diagnostic["ambiguous_vtec"]+=1
+                        for _,_,candidate in matches:candidate["ambiguous_evidence"]=True
                     continue
                 uid,issued,r=matches[0]
                 r["products_seen"]+=1
@@ -122,6 +124,7 @@ def scan(features, products, end):
                 if not evidence or action not in ACTIVE: continue
                 if len(active_keys)!=1:
                     diagnostic["ambiguous_segment"]+=1
+                    r["ambiguous_evidence"]=True
                     continue
                 current=r["declaration"]
                 geom=bulletin_geometry(segment)
@@ -138,6 +141,7 @@ def scan(features, products, end):
                     current["postfire_text"] |= evidence["postfire_text"]
     for uid,r in records.items():
         if r["declaration"]: r["status"]="confirmed"
+        elif r.get("ambiguous_evidence"): r["status"]="ambiguous_pending"
         elif not r["initial_seen"]: r["status"]="initial_unverified"
         elif utc(r["lifecycle_end_utc"])>end: r["status"]="open"
         else: r["status"]="no_declaration_found"
@@ -214,7 +218,7 @@ def main():
             new[uid]["status"]="index_only_pending"
         for uid,r in new.items():
             if r["status"]=="index_only_pending" and uid not in flagged:
-                r["status"]="no_declaration_found" if r["initial_seen"] and utc(r["lifecycle_end_utc"])<=end else "initial_unverified" if not r["initial_seen"] else "open"
+                r["status"]="ambiguous_pending" if r.get("ambiguous_evidence") else "no_declaration_found" if r["initial_seen"] and utc(r["lifecycle_end_utc"])<=end else "initial_unverified" if not r["initial_seen"] else "open"
         index_check.update(status="checked",matched=len(flagged&confirmed),index_only=only_index,
                            declaration_only=sorted(confirmed-flagged),checked_utc=iso(datetime.now(timezone.utc)))
     except Exception as e: print(f"IEM emergency-index comparison unavailable: {e}",flush=True)

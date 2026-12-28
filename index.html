@@ -11,9 +11,9 @@
     <title>Western U.S. Burn-Scar Flash Flood Warning Tracker</title>
     <link rel="icon" href="./assets/mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
-    <link rel="stylesheet" href="./styles.css?v=fire1" />
+    <link rel="stylesheet" href="./styles.css?v=ffe1" />
     <script defer src="./vendor/leaflet/leaflet.js"></script>
-    <script type="module" src="./app.js?v=fire2"></script>
+    <script type="module" src="./app.js?v=ffe1"></script>
   </head>
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -93,7 +93,7 @@
             <div class="metric-label">Western WFO coverage</div>
             <strong
               ><span id="stat-offices">—</span> <small>offices</small></strong
-            ><span><b id="stat-total">—</b> verified warnings</span>
+            ><span><b id="stat-total">—</b> verified warnings <span class="status-sep">·</span> <button id="stat-ffe" class="ffe-stat" type="button" title="Open Flash Flood Emergency analytics">FFE check pending</button></span>
           </article>
           <article class="metric hotspots">
             <div class="metric-label">Signature hotspots</div>
@@ -245,6 +245,7 @@
                 >Warning polygons <b></b
               ></label>
               <label class="map-toggle fire-toggle" title="Show wildfire perimeters matched to selected warnings"><input id="toggle-perimeters" type="checkbox"><i></i>Fire perimeters <b></b></label>
+              <label class="map-toggle ffe-toggle" title="Show first confirmed Flash Flood Emergency declaration footprints"><input id="toggle-ffe" type="checkbox"><i></i>Historical FFEs <b></b></label>
             </div>
             <details class="layer-menu" id="layer-menu">
               <summary title="Map overlays">
@@ -290,6 +291,7 @@
                   hidden
                 ></div>
                 <div id="fire-key" class="fire-key" hidden><i></i> Matched wildfire perimeter (not a warning boundary)</div>
+                <div id="ffe-key" class="ffe-key" hidden><i></i> First historical FFE declaration · dashed if original FFW fallback</div>
                 <div
                   id="season-layers"
                   class="season-layers"
@@ -302,7 +304,7 @@
           <div class="map-note">
             <span
               ><span id="mapped-count" role="status">Loading polygons…</span
-              ><small id="fire-map-status" role="status">Loading perimeter context…</small><small id="tile-status" role="status" hidden></small></span
+              ><small id="fire-map-status" role="status">Loading perimeter context…</small><small id="ffe-map-status" role="status">Checking FFE context…</small><small id="tile-status" role="status" hidden></small></span
             ><button id="coverage-info" class="text-btn" type="button">
               Coverage notes
             </button>
@@ -341,6 +343,7 @@
               <svg class="icon"><use href="#i-list" /></svg>Recent events
             </button>
             <button id="tab-age" role="tab" aria-selected="false" aria-controls="panel-age" tabindex="-1" data-view="age">Burn age</button>
+            <button id="tab-ffe" role="tab" aria-selected="false" aria-controls="panel-ffe" tabindex="-1" data-view="ffe" title="Flash Flood Emergencies" aria-label="Flash Flood Emergencies">FFEs</button>
           </div>
           <div
             class="tab-panel heat-panel"
@@ -518,6 +521,51 @@
             </div>
             <div class="drawer-footer"><span>Includes unmatched warnings in export</span><button id="export-age" type="button" class="small-btn" disabled>Export age CSV</button></div>
           </div>
+          <div class="tab-panel ffe-panel" id="panel-ffe" role="tabpanel" aria-labelledby="tab-ffe" hidden>
+            <div class="age-scroll ffe-scroll">
+              <div class="age-heading ffe-heading"><h3>Historical Flash Flood Emergencies</h3><p id="ffe-context-status" role="status">Checking FFW / FFS lifecycles…</p></div>
+              <div class="age-metrics ffe-metrics">
+                <div><small>Confirmed FFEs</small><strong id="ffe-count">—</strong></div>
+                <div><small>Share of screened FFWs</small><strong id="ffe-share">—</strong></div>
+                <div><small>Issuing WFOs</small><strong id="ffe-office-count">—</strong></div>
+                <div><small>Initial / upgraded</small><strong id="ffe-stage">—</strong></div>
+                <div><small>Median escalation</small><strong id="ffe-delay">—</strong><small>Follow-ups only</small></div>
+                <div><small>Median age at FFE</small><strong id="ffe-age">—</strong><small id="ffe-age-n">Matched pairs</small></div>
+              </div>
+              <p id="ffe-coverage" class="age-note"></p>
+              <div class="ffe-panel-actions"><button type="button" id="ffe-isolate" class="small-btn" disabled>Isolate FFE polygons</button><span>Historical FFE layer is independent of live NWS alerts.</span></div>
+              <div class="period-switch ffe-subtabs" role="group" aria-label="FFE analysis">
+                <button type="button" data-ffe-panel="inventory" aria-pressed="true">Inventory</button>
+                <button type="button" data-ffe-panel="heat" aria-pressed="false">Heat maps</button>
+                <button type="button" data-ffe-panel="context" aria-pressed="false">Weather &amp; age</button>
+              </div>
+              <section data-ffe-section="inventory">
+                <h4>First confirmed declaration by event</h4>
+                <p id="ffe-empty" class="empty">No confirmed FFEs in the current selection.</p>
+                <div class="age-table-wrap"><table class="offices ffe-inventory"><thead><tr><th>WFO / burn scar</th><th>FFE UTC</th><th>Stage</th><th>Burn age at FFE</th><th>Initial FFW setup</th><th>Record</th></tr></thead><tbody id="ffe-inventory-rows"></tbody></table></div>
+                <p class="age-note">Select a fire/WFO to locate the first emergency declaration polygon. Age uses the warning-linked MTBS/WFIGS reported start date if available; named burns and meteorology use the initial FFW.</p>
+              </section>
+              <section data-ffe-section="heat" hidden>
+                <h4>Confirmed FFE declarations by region / WFO</h4>
+                <div class="period-switch ffe-subtabs" role="group" aria-label="FFE heat-map period"><button type="button" data-ffe-heat="month" aria-pressed="true">Month</button><button type="button" data-ffe-heat="year" aria-pressed="false">Year</button></div>
+                <div class="ffe-ramp"><span class="ffe-band0">0</span><span class="ffe-band1">1</span><span class="ffe-band2">2–3</span><span class="ffe-band3">4–7</span><span class="ffe-band4">8+</span></div>
+                <div id="ffe-heat-table" class="age-table-wrap"></div>
+                <p class="age-note">Dates in the header filter initial FFW issuances. Heat-map dates use the first FFE declaration, which may occur on the following UTC date.</p>
+              </section>
+              <section data-ffe-section="context" hidden>
+                <h4>Weather setup in initial warning text</h4>
+                <div id="ffe-weather-rows" class="ffe-weather-rows"></div>
+                <h4>Burn age comparison at initial FFW issuance</h4>
+                <p class="age-note" id="ffe-age-comparison-note"></p>
+                <div class="ffe-compare-key"><span><i class="ffe-red"></i> FFE</span><span><i class="ffe-blue"></i> No FFE declaration found</span></div>
+                <div id="ffe-age-comparison"></div>
+                <p class="age-note">Relative shares of matched warning–fire pairs; not a recovery curve or probability of an emergency. The paired population excludes cases with unresolved lifecycle or fire dates.</p>
+              </section>
+              <p class="age-note" id="ffe-index-qa"></p>
+              <p class="age-note">One event per operational FF.W VTEC lifecycle. Formal emergency wording or catastrophic damage tag in FFW/FFS confirms an FFE; repeated statements do not add events. Historical reporting practices changed (impact-based warning format began in 2019). No declaration found does not prove an emergency never occurred. <a href="https://mesonet.agron.iastate.edu/vtec/emergencies.php" target="_blank" rel="noopener">IEM emergency index</a> · <a href="https://www.weather.gov/media/publications/Aware/19aug-aware.pdf" target="_blank" rel="noopener">NWS warning format</a>.</p>
+            </div>
+            <div class="drawer-footer ffe-footer"><span>Export selected confirmed events</span><button id="export-ffe-csv" type="button" class="small-btn" disabled>CSV</button><button id="export-ffe-geo" type="button" class="small-btn" disabled>GeoJSON</button></div>
+          </div>
         </section>
       </div>
       <footer>
@@ -549,6 +597,8 @@
       </p>
       <h3>Wildfire perimeter and burn-age context</h3>
       <p>The optional perimeter overlay shows fires linked to the selected historical warnings by normalized name, positive-area intersection and a reported ignition/discovery date no later than warning issuance. Competing distinct matches are not guessed. MTBS primarily maps large burns; WFIGS coverage is recent and neither archive is exhaustive. The age tab summarizes warning–fire pairs, not debris-flow probability or burn-scar recovery. Context is checked daily or when the warning archive changes; live NWS alerts refresh independently.</p>
+      <h3>Historical Flash Flood Emergencies</h3>
+      <p>Historical FFE context examines initial FFW and follow-up FFS products in the same operational FF.W lifecycle. One event is counted at its first archived formal emergency declaration, or catastrophic damage-threat tag. The historical FFE layer uses the declaration bulletin's LAT...LON polygon, not necessarily the original warning footprint. Emergency statistics retain the same initial-warning date/name/region/weather filters as the FFW archive. Sources are the IEM AFOS archive and a separate IEM emergency-index cross-check; incomplete lifecycles are labeled rather than assumed non-emergency. This is an archive of warning severity, not verified impact frequency, and it does not change the live NWS alert feed.</p>
       <h3>What does the map show?</h3>
       <p>
         Roll the mouse wheel over the map to zoom toward the pointer, or use the

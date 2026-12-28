@@ -1,3 +1,4 @@
+import { indexFFE, ffeRecord, ffeOverview, ffeStatusLabels } from "./ffe-context.mjs?v=ffe1";
 import { matchesArchive, validDate, warningMatches, summarizeAges, indexContext } from "./fire-context.mjs?v=fire1";
 import { qualifyingAlerts } from "./alerts.mjs";
 import {
@@ -66,6 +67,7 @@ const state = {
   limit: 16,
   meta: null,
   from: "", to: "", scar: "", perimeters: "", fireContext: null, fireError: false,
+  ffeLayer:"", ffeContext:null, ffeError:false, ffeHeat:"month", ffePanel:"inventory",
 };
 const officeIds = new Set();
 const officeRegions = new Map();
@@ -76,6 +78,7 @@ for (const region of regions) {
   }
 }
 const regionLayers = new Map();
+const ffeMapEvents = new Map();
 const mapOffices = new Map(),
   mapEvents = new Map();
 const fullBounds = [
@@ -91,6 +94,7 @@ let archiveRenderer,
   historyGroup,
   liveGroup,
   fireGroup, fireRenderer, fireBusy = false,
+  ffeGroup, ffeRenderer, ffeBusy=false,
   labelGroup,
   borderGroup,
   placeLayer,
@@ -271,6 +275,7 @@ function setupMap() {
     placeNames: 340,
     firePerimeters: 385,
     scarPolygons: 400,
+    ffePolygons:420,
     postal: 440,
     offices: 470,
     officeLabels: 475,
@@ -316,6 +321,8 @@ function setupMap() {
   officeGroup = L.layerGroup().addTo(map);
   historyGroup = L.layerGroup().addTo(map);
   fireGroup = L.layerGroup();
+  ffeGroup = L.layerGroup();
+  ffeRenderer=L.canvas({pane:"ffePolygons",padding:.25});
   fireRenderer = L.canvas({pane:"firePerimeters", padding:0.25});
   liveGroup = L.layerGroup().addTo(map);
   borderGroup = L.layerGroup().addTo(map);
@@ -541,6 +548,7 @@ function buildMapLayers() {
         box.append(
           weatherDetails(p),
           el("p", ageText(p), "age-context"),
+          ...ffePopupNotice(p),
           link("Open IEM event record", p.vtec_url),
         );
         return box;
@@ -595,6 +603,7 @@ function applyMapLayers() {
     }
     checkLayer("toggle-archive", historyGroup);
     checkLayer("toggle-perimeters", fireGroup);
+    checkLayer("toggle-ffe",ffeGroup);
     checkLayer("toggle-offices", officeGroup);
     checkLayer("toggle-active", liveGroup);
     checkLayer("toggle-borders", borderGroup);
@@ -744,10 +753,11 @@ function readPageSettings() {
     weather: Object.hasOwn(weatherTypes, weather) ? weather : "all",
     color: params.get("color") === "weather" ? "weather" : "season",
     heat: params.get("heat") === "year" ? "year" : "month",
-    view: ["wfo", "heat", "recent", "age"].includes(view) ? view : defaultView(region),
+    view: ["wfo", "heat", "recent", "age", "ffe"].includes(view) ? view : defaultView(region),
     basemap: Object.hasOwn(sources, basemap) ? basemap : "dark",
     ...dateSettings(params), scar:(params.get("scar") || "").slice(0,150),
     perimeters:params.get("perimeters")==="1"?"1":"",
+    ffeLayer:params.get("ffeLayer")==="1"?"1":"",
   };
 }
 function writePageSettings() {
@@ -755,7 +765,7 @@ function writePageSettings() {
   const url = new URL(location.href);
   for (const [key, fallback] of [
     ["region", "all"],
-    ["from", ""], ["to", ""], ["scar", ""], ["perimeters", ""],
+    ["from", ""], ["to", ""], ["scar", ""], ["perimeters", ""], ["ffeLayer",""],
     ["heat", "month"],
     ["weather", "all"],
     ["color", "season"],
@@ -872,12 +882,14 @@ function refreshScope() {
   renderWeatherChoices();
   renderArchiveFilters();
   renderFireLayer();
+  renderFFELayer();
   renderPolygonLegend();
   applyMapLayers();
   renderTable();
   if (!$("panel-heat").hidden) renderHeat();
   if (!$("panel-recent").hidden) renderFeed();
   if (!$("panel-age").hidden) renderAges();
+  if (!$("panel-ffe").hidden) renderFFE();
   if (lastPoll || lastLiveFailed) showActive(lastAlerts, lastLiveFailed);
 }
 function setupLegend() {
@@ -1179,7 +1191,7 @@ function renderFeed() {
       f.geometry ? focus : el("span", "Polygon unavailable"),
       link("IEM event record", p.vtec_url),
     );
-    card.append(head, title, weatherDetails(p), el("p",ageText(p),"age-context"), bottom);
+    card.append(head, title, weatherDetails(p), el("p",ageText(p),"age-context"), ...ffePopupNotice(p), bottom);
     out.append(card);
   }
   if (!rows.length)
@@ -1191,6 +1203,7 @@ function renderFeed() {
 }
 function tabView(name, writeUrl = true) {
   state.view = name;
+  if (name==="ffe" && writeUrl) setFFEVisible(true,false);
   if (writeUrl) writePageSettings();
   document.querySelectorAll("[role=tab]").forEach((b) => {
     const on = b.dataset.view === name;
@@ -1201,6 +1214,7 @@ function tabView(name, writeUrl = true) {
   if (name === "heat") renderHeat();
   if (name === "recent") renderFeed();
   if (name === "age") renderAges();
+  if (name === "ffe") renderFFE();
 }
 function downloadFile(name, bytes, type) {
   const u = URL.createObjectURL(new Blob([bytes], { type })),
@@ -1371,6 +1385,7 @@ async function loadArchive() {
       else fitRegion();
     }
     loadFireContext();
+    loadFFEContext();
     await pollActive();
   } catch {
     notifyArchive(
@@ -1653,8 +1668,183 @@ async function loadFireContext() {
   finally {
     fireBusy=false;renderFireLayer();applyMapLayers();
     if(state.view==="age")renderAges();
+    if(state.view==="ffe")renderFFE();
     if(state.view==="recent")renderFeed();
   }
+}
+
+function ffeContextMessage(){
+  const c=state.ffeContext;
+  if(!c)return state.ffeError?"FFE archive unavailable; FFW and live alert feeds are unaffected.":"Checking archived FFW / FFS lifecycles…";
+  const stale=state.ffeError||Date.now()-Date.parse(c.checked_through_utc)>3*3600000;
+  const lag=state.meta?.geojson_sha256!==c.archive_sha256||Date.parse(state.meta?.checked_through_utc||0)>Date.parse(c.checked_through_utc);
+  return (stale?"Cached FFE context through ":"FFE archive checked through ")+dateText(c.checked_through_utc)+(lag?" · newer FFW check pending":"");
+}
+function ffePopupNotice(p){
+  const r=ffeRecord(p,state.ffeContext);
+  if(r?.status!=="confirmed")return [];
+  const d=r.declaration;
+  return [el("p","FLASH FLOOD EMERGENCY · "+dateText(d.declared_utc)+(d.stage==="initial"?" · initial warning":" · follow-up +"+d.delay_minutes+" min"),"ffe-event-badge")];
+}
+function ffeGeometry(item){return item.declaration.geometry || item.feature.geometry || null;}
+function updateFFEIsolate(){
+  $("ffe-isolate").textContent=state.ffeLayer&&!$("toggle-archive").checked?"Restore warning polygons":"Isolate FFE polygons";
+}
+function setFFEVisible(on,write=true){
+  state.ffeLayer=on?"1":"";
+  $("toggle-ffe").checked=on;
+  renderFFELayer();applyMapLayers();updateFFEIsolate();
+  if(write)writePageSettings();
+}
+function renderFFELayer(){
+  const m=ffeOverview(state.scopeFeatures,state.ffeContext);
+  $("stat-ffe").textContent=state.ffeContext?fmt(m.records.length)+" confirmed FFE"+(m.records.length===1?"":"s"):"FFE check pending";
+  $("stat-ffe").title=ffeContextMessage();
+  $("ffe-map-status").textContent=!state.ffeContext?(state.ffeError?"FFE context unavailable":"Checking FFE context…"):
+    fmt(m.records.length)+" confirmed FFE"+(m.records.length===1?"":"s")+(m.unknown?" · "+fmt(m.unknown)+" pending":"")+(state.ffeLayer?" · "+fmt(m.mapped)+" declaration polygons":"");
+  $("ffe-key").hidden=!state.ffeLayer;
+  if(!ffeGroup)return;
+  ffeGroup.clearLayers();ffeMapEvents.clear();
+  if(!state.ffeLayer)return;
+  for(const item of [...m.records].reverse()){
+    const geom=ffeGeometry(item);if(!geom)continue;
+    const p=item.feature.properties,d=item.declaration,actual=!!d.geometry;
+    const layer=L.geoJSON(geom,{pane:"ffePolygons",renderer:ffeRenderer,
+     style:{color:"#ff4169",weight:3.4,fillColor:"#ff3154",fillOpacity:.18,opacity:1,...(!actual?{dashArray:"7 5"}:{})}});
+    layer.bindPopup(()=>{
+      const box=popup("Flash Flood Emergency · "+p.wfo,dateText(d.declared_utc),
+        [p.burn_scars.join(" / ")||"Burn name unspecified",d.stage==="initial"?"Emergency at initial warning":"Escalated "+fmt(d.delay_minutes)+" minutes after FFW issuance",d.evidence,
+          actual?"Footprint: first emergency declaration bulletin":"Fallback: original FFW footprint; declaration polygon unavailable"]);
+      box.append(weatherDetails(p),el("p",ageText({...p,issued_utc:d.declared_utc}),"age-context"),link("Open IEM warning lifecycle",p.vtec_url));
+      return box;
+    },{maxWidth:330,maxHeight:310});
+    layer.addTo(ffeGroup);ffeMapEvents.set(p.event_uid,layer);
+  }
+}
+function focusFFE(uid){
+  setFFEVisible(true);
+  const l=ffeMapEvents.get(uid);
+  if(!l||!map)return;
+  bringMapIntoView();map.stop();map.fitBounds(l.getBounds(),{padding:[45,45],maxZoom:11});
+  l.openPopup();
+}
+function ffeAgeLabel(item){
+  const ages=warningMatches({...item.feature.properties,issued_utc:item.declaration.declared_utc},state.fireContext);
+  return ages.length?ages.map(a=>a.name+" · "+fmt(a.age_days)+" d").join(" / "):"Unmatched";
+}
+function renderFFEInventory(m){
+  $("ffe-empty").hidden=m.records.length>0;
+  const body=$("ffe-inventory-rows");body.replaceChildren(...m.records.map(item=>{
+    const p=item.feature.properties,d=item.declaration,tr=el("tr"),name=el("td"),title=el("button",p.wfo+" · "+(p.burn_scars.join(" / ")||"Unnamed burn"),"text-btn");
+    title.type="button";title.disabled=!ffeGeometry(item);title.addEventListener("click",()=>focusFFE(p.event_uid));
+    name.append(title,el("small",p.event_uid),el("small",d.postfire_text?"Post-fire text in declaration":"Initial warning post-fire context"));
+    const stamp=el("td",dateText(d.declared_utc)),stage=el("td",d.stage==="initial"?"Initial":"+"+fmt(d.delay_minutes)+" min"),
+      met=el("td",weatherTypes[weatherClass(p)]?.label||"Not specified"),age=el("td",ffeAgeLabel(item)),source=el("td");
+    source.append(link("IEM",p.vtec_url));
+    tr.append(name,stamp,stage,age,met,source);
+    return tr;
+  }));
+}
+function renderFFEHeat(m){
+  const yearly=state.ffeHeat==="year";
+  const years=[...new Set([...selectedYears(),...m.records.map(x=>Number(x.declaration.declared_utc.slice(0,4)))])].sort((a,b)=>a-b);
+  const cols=yearly?years:months;
+  const table=el("table",null,"ffe-heat"),thead=table.createTHead(),hr=thead.insertRow();
+  for(const x of ["Region / WFO",...cols,"Total"]){const th=el("th",String(x));th.scope="col";hr.append(th);}
+  const body=table.createTBody();
+  const addRow=(label,items,kind)=>{
+    const tr=body.insertRow();tr.className=kind;
+    const th=el("th",label);th.scope="row";tr.append(th);
+    for(let i=0;i<cols.length;i++){
+      const n=items.filter(x=>yearly?Number(x.declaration.declared_utc.slice(0,4))===cols[i]:Number(x.declaration.declared_utc.slice(5,7))===i+1).length;
+      const td=el("td",n?fmt(n):"0","ffe-cell "+(n>=8?"ffe-band4":n>=4?"ffe-band3":n>=2?"ffe-band2":n?"ffe-band1":"ffe-band0"));
+      td.title=label+" · "+cols[i]+": "+n+" confirmed FFE"+(n===1?"":"s");tr.append(td);
+    }
+    tr.append(el("td",fmt(items.length),"ffe-total"));
+  };
+  addRow("Selected total",m.records,"ffe-rollup");
+  for(const region of regions.filter(r=>inScope(r.name))){
+    const items=m.records.filter(x=>x.feature.properties.region===region.name);
+    addRow(region.short||region.name,items,"ffe-rollup");
+    for(const office of state.scopeRows.filter(r=>r.region===region.name)){
+      addRow(office.wfo,items.filter(x=>x.feature.properties.wfo===office.wfo),"");
+    }
+  }
+  $("ffe-heat-table").replaceChildren(table);
+}
+function renderFFEContext(m){
+  const groups=new Map();
+  for(const x of m.records){
+    const key=weatherClass(x.feature.properties);
+    groups.set(key,(groups.get(key)||0)+1);
+  }
+  const w=$("ffe-weather-rows");w.replaceChildren(...[...groups].sort((a,b)=>b[1]-a[1]).map(([key,n])=>{
+    const r=el("div",null,"ffe-context-row"),track=el("div",null,"age-bar-track"),bar=el("i");
+    bar.style.width=(100*n/Math.max(1,m.records.length))+"%";track.append(bar);
+    r.append(el("span",weatherTypes[key]?.label||key),track,el("strong",fmt(n)));return r;
+  }));
+  if(!groups.size)w.append(el("p","No confirmed FFEs in selection.","empty"));
+  $("ffe-age-comparison-note").textContent=fmt(m.ffeAgePairs)+" FFE warning–fire pairs / "+fmt(m.otherAgePairs)+" other screened warning–fire pairs with matched start dates. Both use age at initial FFW issuance; unmatched fires excluded.";
+  const box=$("ffe-age-comparison");box.replaceChildren(...m.ageDist.map(b=>{
+    const row=el("div",null,"ffe-compare-row"),bars=el("div",null,"ffe-compare-bars");
+    for(const [n,total,cls] of [[b.ffe,m.ffeAgePairs,"ffe-red"],[b.other,m.otherAgePairs,"ffe-blue"]]){
+      const r=el("div",null,"ffe-pct-row"),track=el("div",null,"age-bar-track"),bar=el("i",null,cls);
+      const pct=total?100*n/total:0;bar.style.width=pct+"%";track.append(bar);
+      r.append(track,el("small",total?pct.toFixed(1)+"% ("+fmt(n)+")":"—"));bars.append(r);
+    }
+    row.append(el("span",b.label),bars);return row;
+  }));
+}
+function renderFFE(){
+  const m=ffeOverview(state.scopeFeatures,state.ffeContext,state.fireContext,true);
+  $("ffe-context-status").textContent=ffeContextMessage();
+  $("ffe-count").textContent=state.ffeContext?fmt(m.records.length):"—";
+  $("ffe-share").textContent=m.share===null?"—":m.share.toFixed(2)+"%";
+  $("ffe-office-count").textContent=state.ffeContext?fmt(m.officeCount):"—";
+  $("ffe-stage").textContent=state.ffeContext?fmt(m.initial)+" / "+fmt(m.upgraded):"—";
+  $("ffe-delay").textContent=m.medianDelay===null?"—":fmt(m.medianDelay)+" min";
+  $("ffe-age").textContent=m.medianAge===null?"—":fmt(m.medianAge)+" d";
+  $("ffe-age-n").textContent=fmt(m.agePairs)+" matched pairs";
+  $("ffe-coverage").textContent=fmt(m.known)+" screened/resolved of "+fmt(state.scopeFeatures.length)+" warnings · "+fmt(m.unknown)+" pending/unknown · "+fmt(m.postfire)+" declarations explicitly reference post-fire context. Share uses screened/resolved warnings.";
+  const c=state.ffeContext?.index_check;
+  $("ffe-index-qa").textContent=c?.status==="checked"?"IEM index QA (full archive): "+fmt(c.matched)+" matched · "+fmt(c.index_only.length)+" index-only · "+fmt(c.declaration_only.length)+" declaration-only.":"IEM emergency-index QA unavailable or pending.";
+  for(const b of document.querySelectorAll("[data-ffe-panel]"))b.setAttribute("aria-pressed",String(b.dataset.ffePanel===state.ffePanel));
+  for(const p of document.querySelectorAll("[data-ffe-section]"))p.hidden=p.dataset.ffeSection!==state.ffePanel;
+  for(const b of document.querySelectorAll("[data-ffe-heat]"))b.setAttribute("aria-pressed",String(b.dataset.ffeHeat===state.ffeHeat));
+  if(state.ffePanel==="inventory")renderFFEInventory(m);
+  else if(state.ffePanel==="heat")renderFFEHeat(m);
+  else renderFFEContext(m);
+  $("export-ffe-csv").disabled=!m.records.length;
+  $("export-ffe-geo").disabled=!m.records.length;
+  $("ffe-isolate").disabled=!m.records.length;updateFFEIsolate();
+}
+function ffeExportProps(item){
+  const p=item.feature.properties,d=item.declaration,r=item.record;
+  return {event_uid:p.event_uid,wfo:p.wfo,region:p.region,burn_scars:p.burn_scars.join(" / "),issued_utc:p.issued_utc,
+    ffe_declared_utc:d.declared_utc,stage:d.stage,escalation_minutes:d.delay_minutes,weather_setup:weatherTypes[weatherClass(p)]?.label||"Not specified",
+    burn_age_at_ffe:ffeAgeLabel(item),declaration_mentions_postfire:d.postfire_text,
+    evidence_type:d.evidence_type,evidence:d.evidence,product_filename:d.product_filename,vtec:d.vtec,
+    geometry_source:d.geometry_source,initial_seen:r.initial_seen,vtec_url:p.vtec_url};
+}
+function exportFFECsv(){
+  const rows=ffeOverview(state.scopeFeatures,state.ffeContext).records.map(ffeExportProps);
+  if(!rows.length)return;
+  const columns=Object.keys(rows[0]),quote=v=>'"'+String(v??"").replaceAll('"','""')+'"';
+  const csv=[columns,...rows.map(r=>columns.map(k=>r[k]))].map(row=>row.map(quote).join(",")).join("\r\n");
+  downloadFile(archiveFilename("flash-flood-emergencies.csv"),"\ufeff"+csv,"text/csv;charset=utf-8");
+}
+function exportFFEGeo(){
+  const items=ffeOverview(state.scopeFeatures,state.ffeContext).records;
+  downloadFile(archiveFilename("flash-flood-emergencies.geojson"),JSON.stringify({type:"FeatureCollection",features:items.map(x=>({type:"Feature",geometry:x.declaration.geometry||null,properties:ffeExportProps(x)}))}),"application/geo+json");
+}
+async function loadFFEContext(){
+  if(ffeBusy)return;ffeBusy=true;
+  try{
+    const c=indexFFE(await get("./data/ffe_context.json?v="+Date.now(),45000).then(r=>r.json()));
+    if(!state.ffeContext||Date.parse(c.checked_through_utc)>=Date.parse(state.ffeContext.checked_through_utc))state.ffeContext=c;
+    state.ffeError=false;
+  }catch{state.ffeError=true;}
+  finally{ffeBusy=false;renderFFELayer();applyMapLayers();if(state.view==="ffe")renderFFE();if(state.view==="recent")renderFeed();}
 }
 
 document.querySelectorAll("[role=tab]").forEach((b, index, all) => {
@@ -1686,7 +1876,7 @@ $("export-geo").addEventListener("click", () => {
   const codes = new Set(shownRows().map((r) => r.wfo));
   const features = state.scopeFeatures.filter((f) =>
     codes.has(f.properties.wfo),
-  ).map(f=>({...f,properties:{...f.properties,fire_matches:warningMatches(f.properties,state.fireContext),fire_match_status:state.fireContext?.status[f.properties.event_uid] || "pending"}}));
+  ).map(f=>({...f,properties:{...f.properties,fire_matches:warningMatches(f.properties,state.fireContext),fire_match_status:state.fireContext?.status[f.properties.event_uid] || "pending",ffe_status:ffeRecord(f.properties,state.ffeContext)?.status||"pending",ffe_declared_utc:ffeRecord(f.properties,state.ffeContext)?.declaration?.declared_utc||null,ffe_declaration_stage:ffeRecord(f.properties,state.ffeContext)?.declaration?.stage||null}}));
   downloadFile(
     archiveFilename("warnings.geojson"),
     JSON.stringify({ type: "FeatureCollection", features }),
@@ -1733,6 +1923,8 @@ addEventListener("popstate", () => {
   state.heat = settings.heat;
   state.color = settings.color;
   state.perimeters=settings.perimeters;
+  state.ffeLayer=settings.ffeLayer;
+  $("toggle-ffe").checked=!!state.ffeLayer;
   $("toggle-perimeters").checked=!!state.perimeters;
   $("fire-key").hidden=!state.perimeters;
   if (filterChanged) {
@@ -1742,7 +1934,7 @@ addEventListener("popstate", () => {
     buildMapLayers();
   } else if (colorChanged) applyColor();
   if (scopeChanged) selectRegion(settings.region, false);
-  else {renderFireLayer();applyMapLayers();}
+  else {renderFireLayer();renderFFELayer();applyMapLayers();}
   if (settings.basemap !== state.basemap)
     selectBasemap(settings.basemap, false);
   tabView(settings.view, false);
@@ -1841,6 +2033,19 @@ for(const id of ["archive-from","archive-to"]) $(id).addEventListener("input",()
 $("clear-archive-filters").addEventListener("click",()=>{for(const k of ["from","to","scar"]) state[k]="";syncArchiveInputs();applyArchiveInputs();});
 $("fit-selection").addEventListener("click",fitSelectedWarnings);
 $("export-age").addEventListener("click",exportAge);
+$("toggle-ffe").checked=!!state.ffeLayer;
+$("toggle-ffe").addEventListener("change",()=>setFFEVisible($("toggle-ffe").checked));
+$("ffe-isolate").addEventListener("click",()=>{
+  const isolate=$("toggle-archive").checked||!state.ffeLayer;
+  $("toggle-archive").checked=!isolate;setFFEVisible(true);
+  renderFFE();
+});
+$("toggle-archive").addEventListener("change",updateFFEIsolate);
+for(const b of document.querySelectorAll("[data-ffe-panel]")) b.addEventListener("click",()=>{state.ffePanel=b.dataset.ffePanel;renderFFE();});
+for(const b of document.querySelectorAll("[data-ffe-heat]")) b.addEventListener("click",()=>{state.ffeHeat=b.dataset.ffeHeat;renderFFE();});
+$("stat-ffe").addEventListener("click",()=>tabView("ffe"));
+$("export-ffe-csv").addEventListener("click",exportFFECsv);
+$("export-ffe-geo").addEventListener("click",exportFFEGeo);
 tabView(state.view, false);
 setupLegend();
 setupMap();
