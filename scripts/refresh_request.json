@@ -1,4 +1,4 @@
 {
-  "requested_utc": "2026-12-28T18:37:30Z",
-  "reason": "Validate the on-push recovery route for delayed scheduled IEM archive refreshes."
+  "requested_utc": "2026-12-28T23:20:23Z",
+  "reason": "Delayed IEM archive heartbeat; last check 21:36 UTC, exceeding 75 minutes."
 }
