@@ -1342,7 +1342,7 @@ async function loadArchive() {
     }
     const range = firstYear + "–" + lastYear;
     $("stat-range").textContent = range;
-    $("legend-years").textContent = range;
+    $("legend-years").textContent = legendPeriod();
     $("last-sync-badge").dateTime = metadata.checked_through_utc;
     $("last-sync-badge").textContent = dateText(metadata.checked_through_utc);
     const stale =
@@ -1366,7 +1366,10 @@ async function loadArchive() {
       // The cutoff can advance without a change to the warning set.
       updateYearCoverage();
     }
-    if (firstLoad) fitRegion();
+    if (firstLoad) {
+      if (state.scar && state.scopeFeatures.some(f=>f.geometry)) fitSelectedWarnings();
+      else fitRegion();
+    }
     loadFireContext();
     await pollActive();
   } catch {
@@ -1533,6 +1536,11 @@ function dateSettings(params) {
 function selectedYears() {
   return state.years.filter(y=>(!state.from||y>=Number(state.from.slice(0,4))) && (!state.to||y<=Number(state.to.slice(0,4))));
 }
+function legendPeriod() {
+  if (state.from && state.from===state.to) return state.from;
+  if (state.from || state.to) {const y=selectedYears();return y.length?(y[0]===y.at(-1)?String(y[0]):y[0]+"–"+y.at(-1))+" · filtered":"No years";}
+  return state.years[0]+"–"+state.years.at(-1);
+}
 function selectionPeriod() {
   return (state.from || state.meta?.archive_start || "Archive start") + " – " + (state.to || state.meta?.checked_through_utc?.slice(0,10) || "Latest") + " UTC";
 }
@@ -1560,7 +1568,8 @@ function populateScarNames() {
   }));
 }
 function renderArchiveFilters() {
-  $("selection-status").textContent=state.meta?fmt(state.scopeFeatures.length)+" selected warnings · "+selectionPeriod()+(state.scar?" · "+state.scar:""):"Loading archive…";
+  if(state.meta) $("legend-years").textContent=legendPeriod();
+  $("selection-status").textContent=state.meta?fmt(state.scopeFeatures.length)+(state.scopeFeatures.length===1?" selected warning · ":" selected warnings · ")+selectionPeriod()+(state.scar?" · "+state.scar:""):"Loading archive…";
   $("fit-selection").disabled=!state.scopeFeatures.some(f=>f.geometry);
 }
 function fitSelectedWarnings() {
@@ -1582,10 +1591,11 @@ function contextMessage() {
 }
 function renderFireLayer() {
   const summary=summarizeAges(state.scopeFeatures,state.fireContext);
-  $("fire-map-status").textContent=state.fireContext?fmt(summary.fires.length)+" linked fire perimeters · "+((state.fireError||Date.now()-Date.parse(state.fireContext.checked_utc)>48*3600000)?"cached":"MTBS / WFIGS")+(state.meta?.geojson_sha256!==state.fireContext.archive_sha256?" · new matches pending":""):state.fireError?"Perimeter context unavailable":"Loading perimeter context…";
+  $("fire-map-status").textContent=state.fireContext?fmt(summary.fires.length)+(summary.fires.length===1?" linked fire perimeter · ":" linked fire perimeters · ")+((state.fireError||Date.now()-Date.parse(state.fireContext.checked_utc)>48*3600000)?"cached":"MTBS / WFIGS")+(state.meta?.geojson_sha256!==state.fireContext.archive_sha256?" · new matches pending":""):state.fireError?"Perimeter context unavailable":"Loading perimeter context…";
   $("fire-key").hidden=!state.perimeters;
   if(!fireGroup) return;
   fireGroup.clearLayers();
+  if(!state.perimeters) return;
   for(const fire of summary.fires) {
     const feature=state.fireContext.fireIndex.get(fire.id);
     const layer=L.geoJSON(feature,{pane:"firePerimeters",renderer:fireRenderer,
@@ -1732,7 +1742,7 @@ addEventListener("popstate", () => {
     buildMapLayers();
   } else if (colorChanged) applyColor();
   if (scopeChanged) selectRegion(settings.region, false);
-  else applyMapLayers();
+  else {renderFireLayer();applyMapLayers();}
   if (settings.basemap !== state.basemap)
     selectBasemap(settings.basemap, false);
   tabView(settings.view, false);
@@ -1825,7 +1835,7 @@ $("method-dialog").addEventListener("click", (e) => {
 Object.assign(state, readPageSettings());
 syncArchiveInputs();
 $("toggle-perimeters").checked=!!state.perimeters;
-$("toggle-perimeters").addEventListener("change",()=>{state.perimeters=$("toggle-perimeters").checked?"1":""; $("fire-key").hidden=!state.perimeters; applyMapLayers();writePageSettings();});
+$("toggle-perimeters").addEventListener("change",()=>{state.perimeters=$("toggle-perimeters").checked?"1":""; renderFireLayer(); applyMapLayers();writePageSettings();});
 $("archive-filters").addEventListener("submit",e=>{e.preventDefault();applyArchiveInputs();});
 for(const id of ["archive-from","archive-to"]) $(id).addEventListener("input",()=>$("archive-to").setCustomValidity(""));
 $("clear-archive-filters").addEventListener("click",()=>{for(const k of ["from","to","scar"]) state[k]="";syncArchiveInputs();applyArchiveInputs();});
