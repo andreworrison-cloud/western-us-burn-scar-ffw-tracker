@@ -49,3 +49,14 @@ Open `http://localhost:8000/`. Use `--backfill` to rebuild the archive. On GitHu
 - [IEM VTEC event browser](https://mesonet.agron.iastate.edu/vtec/) and [storm-based warning coverage](https://mesonet.agron.iastate.edu/cow/sbwsum.phtml)
 - [National Weather Service alerts API](https://www.weather.gov/documentation/services-web-api)
 - [Map and terrain sources](assets/SOURCES.md), [Leaflet license](vendor/leaflet/LICENSE) and [DM Sans license](assets/DM-Sans-LICENSE.txt)
+
+
+### Warning filters and wildfire context
+
+The archive controls accept inclusive UTC dates (open-ended if blank) and a case-insensitive, normalized burn-scar name substring. They combine with region and weather filters across map, WFO statistics, monthly/annual heat maps, recent events and exports. Active NWS alerts remain independent of historical filters. The WFO table search is a local presentation/export filter, not an archive-wide selection.
+
+The optional **Fire perimeters** layer and **Burn age** tab link to USDA Forest Service/USGS MTBS burned-area boundaries and NIFC WFIGS interagency wildfire perimeters. Matching requires a normalized fire name, positive-area spatial intersection with the initial FFW, and a reported ignition (MTBS) or discovery (WFIGS) date no later than warning issuance. Duplicate federal records are grouped using IRWIN or matching name, date and overlapping geometry; ambiguous distinct fires are not assigned. The mapped footprints are the available archive boundaries, not necessarily the perimeter as of issuance. Small/older fires, unnamed warnings, missing dates, invalid geometries and name variants may not match. Unmatched and partial matches are explicitly reported; they do not change warning totals.
+
+The age distribution counts distinct warning–fire pairs, with age defined as elapsed UTC calendar days since the reported start date. It is not an assessment of hydrologic recovery, burn severity or debris-flow probability. The CSV retains unresolved warnings and source/date-basis fields for linked records.
+
+The IEM workflow updates the primary archive first; the optional context stage generates `data/fire_context.json` atomically when the warning geometry hash changes or the context reaches 24 hours. A failed context refresh retains the last valid snapshot and never silently replaces it with an empty dataset. The browser checks this context with the IEM archive every 30 minutes and reports unavailable, cached or pending context. No warning or meteorology classifications are changed by the perimeter matching.

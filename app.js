@@ -1,3 +1,4 @@
+import { matchesArchive, validDate, warningMatches, summarizeAges, indexContext } from "./fire-context.mjs?v=fire1";
 import { qualifyingAlerts } from "./alerts.mjs";
 import {
   regions,
@@ -14,7 +15,7 @@ import {
   officeRowsForFeatures,
   weatherClass,
   weatherTypes,
-} from "./explorer.mjs?v=map5";
+} from "./explorer.mjs?v=fire1";
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString("en-US");
@@ -64,6 +65,7 @@ const state = {
   scopeFeatures: [],
   limit: 16,
   meta: null,
+  from: "", to: "", scar: "", perimeters: "", fireContext: null, fireError: false,
 };
 const officeIds = new Set();
 const officeRegions = new Map();
@@ -88,6 +90,7 @@ let archiveRenderer,
   officeGroup,
   historyGroup,
   liveGroup,
+  fireGroup, fireRenderer, fireBusy = false,
   labelGroup,
   borderGroup,
   placeLayer,
@@ -266,6 +269,7 @@ function setupMap() {
     tiles: 220,
     borders: 330,
     placeNames: 340,
+    firePerimeters: 385,
     scarPolygons: 400,
     postal: 440,
     offices: 470,
@@ -311,6 +315,8 @@ function setupMap() {
     .addTo(map);
   officeGroup = L.layerGroup().addTo(map);
   historyGroup = L.layerGroup().addTo(map);
+  fireGroup = L.layerGroup();
+  fireRenderer = L.canvas({pane:"firePerimeters", padding:0.25});
   liveGroup = L.layerGroup().addTo(map);
   borderGroup = L.layerGroup().addTo(map);
   labelGroup = L.layerGroup().addTo(map);
@@ -534,6 +540,7 @@ function buildMapLayers() {
         );
         box.append(
           weatherDetails(p),
+          el("p", ageText(p), "age-context"),
           link("Open IEM event record", p.vtec_url),
         );
         return box;
@@ -587,6 +594,7 @@ function applyMapLayers() {
         setLayer(historyGroup, bucket, visible && $("season-" + id).checked);
     }
     checkLayer("toggle-archive", historyGroup);
+    checkLayer("toggle-perimeters", fireGroup);
     checkLayer("toggle-offices", officeGroup);
     checkLayer("toggle-active", liveGroup);
     checkLayer("toggle-borders", borderGroup);
@@ -736,8 +744,10 @@ function readPageSettings() {
     weather: Object.hasOwn(weatherTypes, weather) ? weather : "all",
     color: params.get("color") === "weather" ? "weather" : "season",
     heat: params.get("heat") === "year" ? "year" : "month",
-    view: ["wfo", "heat", "recent"].includes(view) ? view : defaultView(region),
+    view: ["wfo", "heat", "recent", "age"].includes(view) ? view : defaultView(region),
     basemap: Object.hasOwn(sources, basemap) ? basemap : "dark",
+    ...dateSettings(params), scar:(params.get("scar") || "").slice(0,150),
+    perimeters:params.get("perimeters")==="1"?"1":"",
   };
 }
 function writePageSettings() {
@@ -745,6 +755,7 @@ function writePageSettings() {
   const url = new URL(location.href);
   for (const [key, fallback] of [
     ["region", "all"],
+    ["from", ""], ["to", ""], ["scar", ""], ["perimeters", ""],
     ["heat", "month"],
     ["weather", "all"],
     ["color", "season"],
@@ -769,12 +780,9 @@ function selectRegion(id, writeUrl = true) {
 }
 function prepareWeatherArchive() {
   const features = state.geo?.features || [];
-  state.filteredFeatures =
-    state.weather === "all"
-      ? features
-      : features.filter((f) => matchesWeather(f.properties, state.weather));
+  state.filteredFeatures = features.filter(f => matchesWeather(f.properties,state.weather) && matchesArchive(f.properties,state));
   state.filteredRows =
-    state.weather === "all"
+    state.weather === "all" && !state.from && !state.to && !state.scar
       ? state.rows
       : officeRowsForFeatures(
           state.rows,
@@ -805,7 +813,7 @@ function renderWeatherChoices() {
   const select = $("weather-filter");
   const counts = { all: 0 };
   for (const { properties: p } of state.geo?.features || []) {
-    if (!inScope(p.region)) continue;
+    if (!inScope(p.region) || !matchesArchive(p,state)) continue;
     counts.all++;
     const keys = new Set([
       weatherClass(p),
@@ -862,11 +870,14 @@ function refreshScope() {
     ).length;
   }
   renderWeatherChoices();
+  renderArchiveFilters();
+  renderFireLayer();
   renderPolygonLegend();
   applyMapLayers();
   renderTable();
   if (!$("panel-heat").hidden) renderHeat();
   if (!$("panel-recent").hidden) renderFeed();
+  if (!$("panel-age").hidden) renderAges();
   if (lastPoll || lastLiveFailed) showActive(lastAlerts, lastLiveFailed);
 }
 function setupLegend() {
@@ -1001,10 +1012,10 @@ function showHeatCell(button) {
 }
 function updateYearCoverage() {
   const coverage = $("year-coverage");
-  coverage.hidden = state.heat !== "year" || !state.meta;
+  coverage.hidden = !state.meta;
   if (!coverage.hidden)
     coverage.textContent =
-      "Coverage starts " +
+      "Selection: " + selectionPeriod() + ". Archive coverage starts " +
       dateFmt.format(new Date(state.meta.archive_start + "T00:00:00Z")) +
       " and runs through " +
       dateFmt.format(new Date(state.meta.checked_through_utc)) +
@@ -1012,7 +1023,7 @@ function updateYearCoverage() {
 }
 function renderHeat() {
   const monthly = state.heat === "month",
-    columns = monthly ? months : state.years;
+    columns = monthly ? months : selectedYears();
   $("heat-month").setAttribute("aria-pressed", monthly);
   $("heat-year").setAttribute("aria-pressed", !monthly);
   updateYearCoverage();
@@ -1026,20 +1037,18 @@ function renderHeat() {
   labels.forEach((label, i) => {
     const swatch = el("span", label, "band-" + i);
     swatch.title = state.asShare
-      ? "Share of the row’s full archive (%)"
+      ? "Share of the row’s selected warnings (%)"
       : "Verified warning count";
     ramp.append(swatch);
   });
-  if (!state.meta || !columns.length) return;
+  if (!state.meta || !columns.length) { $("heat-table").replaceChildren(el("p","No archive years in this selection.","empty")); return; }
   releaseHeatCell();
   $("heat-weather").hidden = true;
   $("heat-example").hidden = true;
   $("heat-example").parentElement.hidden = true;
   const total = aggregate(state.scopeRows, state.years);
-  const extent = monthly
-    ? $("stat-range").textContent
-    : state.years[0] + "–" + state.years.at(-1);
-  $("annual-range").textContent = state.years[0] + "–" + state.years.at(-1);
+  const extent = selectionPeriod();
+  $("annual-range").textContent = selectedYears().length ? selectedYears()[0] + "–" + selectedYears().at(-1) : "No years";
   $("heat-detail-title").textContent = monthly
     ? "Seasonal heat map · " + extent
     : "Annual heat map · " + extent;
@@ -1170,7 +1179,7 @@ function renderFeed() {
       f.geometry ? focus : el("span", "Polygon unavailable"),
       link("IEM event record", p.vtec_url),
     );
-    card.append(head, title, weatherDetails(p), bottom);
+    card.append(head, title, weatherDetails(p), el("p",ageText(p),"age-context"), bottom);
     out.append(card);
   }
   if (!rows.length)
@@ -1191,6 +1200,7 @@ function tabView(name, writeUrl = true) {
   });
   if (name === "heat") renderHeat();
   if (name === "recent") renderFeed();
+  if (name === "age") renderAges();
 }
 function downloadFile(name, bytes, type) {
   const u = URL.createObjectURL(new Blob([bytes], { type })),
@@ -1207,17 +1217,20 @@ function archiveFilename(suffix) {
     "burn-scar",
     state.region,
     ...(state.weather === "all" ? [] : [state.weather]),
+    ...(state.from || state.to ? [state.from || "start",state.to || "latest"] : []),
+    ...(state.scar ? [state.scar.replace(/[^a-z0-9]+/gi,"-").slice(0,64)] : []),
     suffix,
   ].join("-");
 }
 function exportCsv() {
-  const years = state.years,
+  const years = selectedYears(),
     columns = [
       "wfo",
       "name",
       "state",
       "region",
       "weather_setup_filter",
+      "from_utc_date", "through_utc_date", "burn_scar_name_filter",
       "total_ffw",
       "peak_season",
       "top_scars",
@@ -1235,6 +1248,7 @@ function exportCsv() {
       state.weather === "all"
         ? "All weather setups"
         : weatherTypes[state.weather].label,
+      state.from, state.to, state.scar,
       r.total_ffw,
       r.peak_season,
       r.top_scars,
@@ -1324,6 +1338,7 @@ async function loadArchive() {
         }),
       );
       prepareWeatherArchive();
+      populateScarNames();
     }
     const range = firstYear + "–" + lastYear;
     $("stat-range").textContent = range;
@@ -1352,6 +1367,7 @@ async function loadArchive() {
       updateYearCoverage();
     }
     if (firstLoad) fitRegion();
+    loadFireContext();
     await pollActive();
   } catch {
     notifyArchive(
@@ -1510,6 +1526,127 @@ async function pollActive() {
   }
 }
 
+function dateSettings(params) {
+  const from=validDate(params.get("from")), to=validDate(params.get("to"));
+  return from && to && from>to ? {from:"",to:""} : {from,to};
+}
+function selectedYears() {
+  return state.years.filter(y=>(!state.from||y>=Number(state.from.slice(0,4))) && (!state.to||y<=Number(state.to.slice(0,4))));
+}
+function selectionPeriod() {
+  return (state.from || state.meta?.archive_start || "Archive start") + " – " + (state.to || state.meta?.checked_through_utc?.slice(0,10) || "Latest") + " UTC";
+}
+function syncArchiveInputs() {
+  $("archive-from").value=state.from; $("archive-to").value=state.to; $("scar-search").value=state.scar;
+  $("archive-to").setCustomValidity("");
+}
+function applyArchiveInputs() {
+  const from=$("archive-from").value, to=$("archive-to").value;
+  if (from && to && from>to) {
+    $("archive-to").setCustomValidity("End date must be on or after start date.");
+    $("archive-to").reportValidity(); return;
+  }
+  $("archive-to").setCustomValidity("");
+  Object.assign(state,{from:validDate(from),to:validDate(to),scar:$("scar-search").value.trim().slice(0,150),limit:16,selected:null});
+  $("search").value="";
+  prepareWeatherArchive(); buildMapLayers(); map?.closePopup(); refreshScope();writePageSettings();
+  if (state.scar && state.scopeFeatures.length) fitSelectedWarnings();
+}
+function populateScarNames() {
+  const counts=new Map();
+  for(const {properties:p} of state.geo?.features||[]) for(const n of p.burn_scars||[]) counts.set(n,(counts.get(n)||0)+1);
+  $("scar-options").replaceChildren(...[...counts].sort((a,b)=>a[0].localeCompare(b[0])).map(([name,n])=>{
+    const o=el("option");o.value=name;o.label=fmt(n)+" warnings";return o;
+  }));
+}
+function renderArchiveFilters() {
+  $("selection-status").textContent=state.meta?fmt(state.scopeFeatures.length)+" selected warnings · "+selectionPeriod()+(state.scar?" · "+state.scar:""):"Loading archive…";
+  $("fit-selection").disabled=!state.scopeFeatures.some(f=>f.geometry);
+}
+function fitSelectedWarnings() {
+  if(!map) return;
+  const b=L.latLngBounds([]);
+  for(const f of state.scopeFeatures) {const l=mapEvents.get(f.properties.event_uid); if(l) b.extend(l.getBounds());}
+  if(b.isValid()) {bringMapIntoView();map.fitBounds(b,{padding:[45,45],maxZoom:11,animate:false});}
+}
+function ageText(p) {
+  const matches=warningMatches(p,state.fireContext);
+  if(matches.length) return matches.map(m=>m.name+" · "+fmt(m.age_days)+" days since "+(m.source==="MTBS"?"ignition":"discovery")).join(" / ")+(state.fireContext.status[p.event_uid]?.startsWith("partial")?" · partial match":"");
+  const status=state.fireContext?.status[p.event_uid];
+  return status==="ambiguous"?"Fire age unresolved · multiple candidate fires":status?"Fire age unavailable · no confirmed match":"Fire context pending";
+}
+function contextMessage() {
+  if(!state.fireContext) return state.fireError?"Perimeter context unavailable; warning archive is unaffected.":"Loading wildfire perimeter context…";
+  const c=state.fireContext, stale=Date.now()-Date.parse(c.checked_utc)>48*3600000;
+  return (state.fireError||stale?"Cached fire context · ":"Fire context checked ")+dateText(c.checked_utc)+(state.meta?.geojson_sha256&&c.archive_sha256!==state.meta.geojson_sha256?" · newer warning archive; new matches pending":"");
+}
+function renderFireLayer() {
+  const summary=summarizeAges(state.scopeFeatures,state.fireContext);
+  $("fire-map-status").textContent=state.fireContext?fmt(summary.fires.length)+" linked fire perimeters · "+((state.fireError||Date.now()-Date.parse(state.fireContext.checked_utc)>48*3600000)?"cached":"MTBS / WFIGS")+(state.meta?.geojson_sha256!==state.fireContext.archive_sha256?" · new matches pending":""):state.fireError?"Perimeter context unavailable":"Loading perimeter context…";
+  $("fire-key").hidden=!state.perimeters;
+  if(!fireGroup) return;
+  fireGroup.clearLayers();
+  for(const fire of summary.fires) {
+    const feature=state.fireContext.fireIndex.get(fire.id);
+    const layer=L.geoJSON(feature,{pane:"firePerimeters",renderer:fireRenderer,
+      style:{color:"#f2c14e",weight:2.5,dashArray:"6 4",fillColor:"#f2c14e",fillOpacity:.06,opacity:.95}});
+    layer.bindPopup(()=>{
+      const box=popup(fire.name,fire.date_basis+" · "+fire.start_date,[fmt(fire.count)+" selected warnings", "Median age at issuance · "+fmt(fire.median)+" days", "Source: "+fire.source+" · boundary as available now"]);
+      const b=el("button","Search warning history","small-btn");b.type="button";b.onclick=()=>{$("scar-search").value=fire.name;applyArchiveInputs();};
+      box.append(b,link("Perimeter source",state.fireContext.sources[fire.source].url));return box;
+    });
+    layer.addTo(fireGroup);
+  }
+}
+function renderAges() {
+  const m=summarizeAges(state.scopeFeatures,state.fireContext);
+  $("fire-context-status").textContent=contextMessage();
+  $("age-linked").textContent=fmt(m.linked)+" / "+fmt(state.scopeFeatures.length);
+  $("age-pairs").textContent=fmt(m.pairs);
+  $("age-fires").textContent=fmt(m.fires.length);
+  $("age-unresolved").textContent=fmt(m.unmatched)+" unmatched · "+fmt(m.ambiguous)+" ambiguous · "+fmt(m.pending)+" pending"+(m.partial?" · "+fmt(m.partial)+" partially matched":"");
+  const max=Math.max(1,...m.bins.map(b=>b.count));
+  $("age-bars").replaceChildren(...m.bins.map(b=>{
+    const row=el("div",null,"age-bar-row"),track=el("div",null,"age-bar-track"),bar=el("i");
+    bar.style.width=(b.count/max*100)+"%";track.append(bar);
+    row.append(el("span",b.label),track,el("strong",fmt(b.count)));return row;
+  }));
+  const body=$("age-fire-rows");
+  body.replaceChildren(...m.fires.map(f=>{
+    const row=el("tr"),name=el("td"),button=el("button",f.name,"text-btn");
+    button.type="button";button.onclick=()=>{$("scar-search").value=f.name;applyArchiveInputs();};
+    name.append(button,el("small",f.source+" · "+f.date_basis));
+    row.append(name,el("td",f.start_date),el("td",fmt(f.count)),el("td",fmt(f.median)));return row;
+  }));
+  $("age-empty").hidden=m.fires.length>0;
+  $("export-age").disabled=!state.scopeFeatures.length;
+}
+function exportAge() {
+  const rows=[["warning_id","wfo","issued_utc","fire_id","fire_name","reported_start_date","date_basis","source","age_days","match_status"]];
+  for(const {properties:p} of state.scopeFeatures) {
+    const found=warningMatches(p,state.fireContext);
+    const status=state.fireContext?.status[p.event_uid]||"pending";
+    if(found.length) for(const m of found) rows.push([p.event_uid,p.wfo,p.issued_utc,m.id,m.name,m.start_date,m.date_basis,m.source,m.age_days,status]);
+    else rows.push([p.event_uid,p.wfo,p.issued_utc,"","","","","","",status]);
+  }
+  const csv=rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(",")).join("\r\n");
+  downloadFile(archiveFilename("fire-age.csv"),"\ufeff"+csv,"text/csv;charset=utf-8");
+}
+async function loadFireContext() {
+  if(fireBusy)return;
+  fireBusy=true;
+  try {
+    const next=indexContext(await get("./data/fire_context.json?v="+Date.now(),60000).then(r=>r.json()));
+    if(!state.fireContext || Date.parse(next.checked_utc)>=Date.parse(state.fireContext.checked_utc)) state.fireContext=next;
+    state.fireError=false;
+  }catch{state.fireError=true;}
+  finally {
+    fireBusy=false;renderFireLayer();applyMapLayers();
+    if(state.view==="age")renderAges();
+    if(state.view==="recent")renderFeed();
+  }
+}
+
 document.querySelectorAll("[role=tab]").forEach((b, index, all) => {
   b.addEventListener("click", () => tabView(b.dataset.view));
   b.addEventListener("keydown", (e) => {
@@ -1539,7 +1676,7 @@ $("export-geo").addEventListener("click", () => {
   const codes = new Set(shownRows().map((r) => r.wfo));
   const features = state.scopeFeatures.filter((f) =>
     codes.has(f.properties.wfo),
-  );
+  ).map(f=>({...f,properties:{...f.properties,fire_matches:warningMatches(f.properties,state.fireContext),fire_match_status:state.fireContext?.status[f.properties.event_uid] || "pending"}}));
   downloadFile(
     archiveFilename("warnings.geojson"),
     JSON.stringify({ type: "FeatureCollection", features }),
@@ -1580,17 +1717,22 @@ $("color-select").addEventListener("change", () => {
 });
 addEventListener("popstate", () => {
   const settings = readPageSettings();
-  const scopeChanged =
-    settings.region !== state.region || settings.weather !== state.weather;
+  const filterChanged = ["weather","from","to","scar"].some(k=>settings[k]!==state[k]);
+  const scopeChanged = settings.region !== state.region || filterChanged;
   const colorChanged = settings.color !== state.color;
   state.heat = settings.heat;
   state.color = settings.color;
-  if (settings.weather !== state.weather) {
-    state.weather = settings.weather;
+  state.perimeters=settings.perimeters;
+  $("toggle-perimeters").checked=!!state.perimeters;
+  $("fire-key").hidden=!state.perimeters;
+  if (filterChanged) {
+    for (const k of ["weather","from","to","scar"]) state[k]=settings[k];
+    syncArchiveInputs();
     prepareWeatherArchive();
     buildMapLayers();
   } else if (colorChanged) applyColor();
   if (scopeChanged) selectRegion(settings.region, false);
+  else applyMapLayers();
   if (settings.basemap !== state.basemap)
     selectBasemap(settings.basemap, false);
   tabView(settings.view, false);
@@ -1681,6 +1823,14 @@ $("method-dialog").addEventListener("click", (e) => {
   }
 });
 Object.assign(state, readPageSettings());
+syncArchiveInputs();
+$("toggle-perimeters").checked=!!state.perimeters;
+$("toggle-perimeters").addEventListener("change",()=>{state.perimeters=$("toggle-perimeters").checked?"1":""; $("fire-key").hidden=!state.perimeters; applyMapLayers();writePageSettings();});
+$("archive-filters").addEventListener("submit",e=>{e.preventDefault();applyArchiveInputs();});
+for(const id of ["archive-from","archive-to"]) $(id).addEventListener("input",()=>$("archive-to").setCustomValidity(""));
+$("clear-archive-filters").addEventListener("click",()=>{for(const k of ["from","to","scar"]) state[k]="";syncArchiveInputs();applyArchiveInputs();});
+$("fit-selection").addEventListener("click",fitSelectedWarnings);
+$("export-age").addEventListener("click",exportAge);
 tabView(state.view, false);
 setupLegend();
 setupMap();

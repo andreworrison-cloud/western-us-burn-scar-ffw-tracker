@@ -1692,3 +1692,41 @@ dialog p {
     text-decoration: none;
   }
 }
+
+/* Archive filters and warning-linked fire context */
+.archive-filters {display:flex;flex-wrap:wrap;align-items:end;gap:7px 10px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.archive-filters label {display:flex;flex-direction:column;gap:3px;font-size:.67rem;font-weight:650;color:#b9d0e5}
+.archive-filters input {color:#e0f0fc;background:#102237;border:1px solid #48657f;border-radius:5px;padding:5px 7px;height:30px;font-family:inherit;font-size:.75rem;color-scheme:dark;min-width:0}
+.archive-filters input[type=date]{width:126px}
+.scar-name-filter {flex:1 1 180px;max-width:300px}
+.archive-filters button {min-height:30px;white-space:nowrap}
+.archive-apply {border-radius:5px;background:var(--cyan);color:#042035;font-weight:750;padding:4px 14px;font-size:.75rem}
+.selection-status {flex:1 1 300px;align-self:center;font-size:.72rem;color:#8bdcf8;font-variant-numeric:tabular-nums}
+.live-filter-note {font-size:.65rem;color:var(--muted);align-self:center}
+.fire-toggle input:checked+i {background:#f2c14e!important}
+.fire-key {padding:4px 0;color:#f2d486;font-size:.68rem}
+.fire-key i {display:inline-block;width:20px;height:10px;border:2px dashed #f2c14e;margin-right:3px;vertical-align:middle}
+#fire-map-status {display:block;color:#dbbc70;font-size:.65rem}
+.age-scroll {overflow:auto;min-height:0;flex:1}
+.age-heading h3 {font-size:.97rem;margin:0 0 4px;color:#e1efff}
+.age-heading p,.age-note,.age-unresolved,.age-context {font-size:.72rem;color:#a6bfd4;margin:6px 0;line-height:1.45}
+.age-context {color:#e2c986}
+.age-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0 5px}
+.age-metrics > div {border:1px solid #304862;background:#102039;border-radius:7px;padding:9px 7px;display:flex;flex-direction:column;gap:4px}
+.age-metrics small {font-size:.66rem;color:#aec7df}
+.age-metrics strong {font-size:1.05rem;color:#f2d486;font-variant-numeric:tabular-nums}
+.age-scroll h4 {font-size:.77rem;color:#d5e6f5;margin:14px 0 7px}
+.age-bars {display:grid;gap:7px}
+.age-bar-row {display:grid;grid-template-columns:90px minmax(30px,1fr) 42px;align-items:center;gap:8px;font-size:.72rem;font-variant-numeric:tabular-nums}
+.age-bar-row strong{text-align:right;color:#f2d486}
+.age-bar-track {height:15px;background:#15243a;border-radius:4px;overflow:hidden}
+.age-bar-track i{display:block;height:100%;background:linear-gradient(90deg,#b78220,#f2c14e);border-radius:3px}
+.age-table-wrap{overflow-x:auto}
+.age-table{width:100%;font-size:.72rem}
+.age-table td,.age-table th{padding:7px 5px;text-align:right;white-space:nowrap}
+.age-table td:first-child,.age-table th:first-child{text-align:left;white-space:normal}
+.age-table td small{display:block;font-size:.61rem;color:var(--muted);margin-top:3px}
+.age-table .text-btn{text-align:left}
+@media (max-width:1200px){.tabs .icon{display:none}.tabs button{font-size:.74rem}.selection-status{flex-basis:100%}}
+@media (min-width:801px){.workspace-grid{height:clamp(530px,calc(100dvh - 335px),1100px)}}
+@media (max-width:520px){.archive-filters label{max-width:100%}.scar-name-filter{flex-basis:100%;max-width:none}.archive-filters input[type=date]{width:124px}.age-metrics strong{font-size:.91rem}.tabs button{white-space:normal;line-height:1.15}}

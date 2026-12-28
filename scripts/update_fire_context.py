@@ -15,7 +15,9 @@ import urllib.request
 from collections import defaultdict
 
 from shapely.geometry import shape, mapping
-from shapely import make_valid
+from shapely import force_2d, make_valid
+from shapely.errors import GEOSException
+from shapely.ops import unary_union
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ARCHIVE = ROOT / "data/burn_scar_polygons.geojson"
@@ -40,7 +42,7 @@ def query(source, **params):
     params.setdefault("f", "json")
     url = SOURCES[source]["url"] + "/query"
     payload = urllib.parse.urlencode(params).encode()
-    # POST avoids URL limits for long object ID lists; some ArcGIS routes require GET.
+    # Keep GET batches short to respect ArcGIS and proxy URL limits.
     request = urllib.request.Request(url + "?" + payload.decode(), headers={"User-Agent":"WPC-burn-scar-tracker/1.0"})
     for attempt in range(3):
         try:
@@ -59,6 +61,25 @@ def batches(xs, n):
     for i in range(0, len(xs), n):
         yield xs[i:i+n]
 
+def polygonal(geometry):
+    """Extract usable polygonal area and discard collapsed line/point artifacts."""
+    g = force_2d(shape(geometry))
+    if g.geom_type not in ("Polygon", "MultiPolygon", "GeometryCollection"):
+        return None
+    try:
+        if not g.is_valid:
+            g = make_valid(g, method="structure", keep_collapsed=False)
+    except GEOSException:
+        g = g.buffer(0)
+    if g.geom_type == "GeometryCollection":
+        parts = [p for p in g.geoms if p.geom_type in ("Polygon","MultiPolygon") and p.area > 0]
+        if not parts:
+            return None
+        g = unary_union(parts)
+    if g.geom_type not in ("Polygon","MultiPolygon") or g.is_empty or not g.is_valid or g.area <= 0:
+        return None
+    return g
+
 def get_candidates(source, names):
     s = SOURCES[source]
     # Scan lightweight metadata in the western domain before requesting polygons.
@@ -74,8 +95,21 @@ def get_candidates(source, names):
         if {a[s["oid"]] for a in attrs} != set(batch):
             raise RuntimeError(f"{source}: incomplete metadata batch")
         return [a for a in attrs if names.intersection(candidate_names(source,a))]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
-        candidates = [a for part in pool.map(metadata_batch, list(batches(ids, 400 if source == "MTBS" else 120))) for a in part]
+    # Paged metadata avoids oversize query strings, with complete ID validation.
+    def metadata_page(offset):
+        j = query(source, where=s["where"], outFields=s["fields"], returnGeometry="false",
+                  orderByFields=s["oid"]+" ASC", resultOffset=offset, resultRecordCount=1000, **spatial)
+        return [f["attributes"] for f in j.get("features",[])]
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
+            metadata = [a for part in pool.map(metadata_page, range(0,len(ids),1000)) for a in part]
+        if len(metadata)!=len(ids) or {a[s["oid"]] for a in metadata} != set(ids):
+            raise RuntimeError("Source changed during metadata scan")
+        candidates = [a for a in metadata if names.intersection(candidate_names(source,a))]
+    except Exception as exc:
+        print(f"{source}: paged metadata scan incomplete; using ID batches: {exc}",flush=True)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
+            candidates = [a for part in pool.map(metadata_batch, list(batches(ids, 400 if source == "MTBS" else 120))) for a in part]
     print(f"{source}: {len(ids)} domain records; {len(candidates)} name candidates", flush=True)
     candidate_ids = [a[s["oid"]] for a in candidates]
     def geo_batch(batch):
@@ -91,14 +125,17 @@ def get_candidates(source, names):
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         raw = [f for part in pool.map(geo_batch, list(batches(candidate_ids, 35))) for f in part]
     items = []
+    skipped_geometry = skipped_date = 0
     for f in raw:
         a = f["properties"]
-        if not f.get("geometry"):
+        try:
+            g = polygonal(f["geometry"]) if f.get("geometry") else None
+        except (GEOSException, ValueError, TypeError, KeyError):
+            g = None
+        if g is None:
+            skipped_geometry += 1
             continue
         try:
-            g = make_valid(shape(f["geometry"]))
-            if g.is_empty or g.area <= 0:
-                continue
             if source == "MTBS":
                 start = dt.date(int(a["year"]), int(a["startmonth"]), int(a["startday"]))
                 start_time = None
@@ -112,6 +149,7 @@ def get_candidates(source, names):
                 ident = a[s["oid"]]
                 version = a.get("poly_DateCurrent") or 0
         except (TypeError, ValueError, KeyError, OverflowError):
+            skipped_date += 1
             continue
         items.append(dict(id=f"{source}:{ident}", name=a.get(s["name"]) or a.get("attr_IncidentName"),
                           aliases=candidate_names(source,a), start=start, start_time=start_time,
@@ -119,8 +157,10 @@ def get_candidates(source, names):
                           geometry=g, object_id=a[s["oid"]]))
     if candidates and not items:
         raise RuntimeError(f"{source}: candidate geometries/dates were unusable")
+    print(f"{source}: {len(items)} usable; {skipped_geometry} unusable geometry; {skipped_date} missing/invalid start date",flush=True)
     return items, dict(label=s["label"], url=s["url"], date_basis=s["basis"],
-                       domain_records=len(ids), name_candidates=len(candidates), usable_candidates=len(items))
+                       domain_records=len(ids), name_candidates=len(candidates), usable_candidates=len(items),
+                       unusable_geometry=skipped_geometry, unusable_date=skipped_date)
 
 def candidate_names(source,a):
     s = SOURCES[source]
@@ -160,7 +200,9 @@ def match_archive(archive, candidates):
             continue
         try:
             when = dt.datetime.fromisoformat(p["issued_utc"].replace("Z","+00:00"))
-            warning = make_valid(shape(f["geometry"]))
+            warning = polygonal(f["geometry"])
+            if warning is None:
+                raise ValueError("No polygonal warning area")
         except Exception:
             status[uid] = "no_geometry"; continue
         matched, ambiguous, unmatched = set(), False, False

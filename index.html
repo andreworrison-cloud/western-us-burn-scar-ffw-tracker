@@ -11,9 +11,9 @@
     <title>Western U.S. Burn-Scar Flash Flood Warning Tracker</title>
     <link rel="icon" href="./assets/mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
-    <link rel="stylesheet" href="./styles.css?v=map5" />
+    <link rel="stylesheet" href="./styles.css?v=fire1" />
     <script defer src="./vendor/leaflet/leaflet.js"></script>
-    <script type="module" src="./app.js?v=map5"></script>
+    <script type="module" src="./app.js?v=fire1"></script>
   </head>
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -160,6 +160,16 @@
               ><span>+</span><code>Post-fire wording</code>
             </div>
           </div>
+          <form id="archive-filters" class="archive-filters" aria-label="Historical warning filters">
+            <label>From (UTC)<input id="archive-from" type="date" aria-label="Start date UTC"></label>
+            <label>Through (UTC)<input id="archive-to" type="date" aria-label="End date UTC"></label>
+            <label class="scar-name-filter">Burn scar name<input id="scar-search" type="search" list="scar-options" placeholder="e.g. Bridge, Cameron Peak" maxlength="150" autocomplete="off"><datalist id="scar-options"></datalist></label>
+            <button type="submit" class="archive-apply">Apply</button>
+            <button type="button" id="clear-archive-filters" class="small-btn">Clear</button>
+            <button type="button" id="fit-selection" class="small-btn" disabled>Zoom to results</button>
+            <div id="selection-status" class="selection-status" role="status"></div>
+            <span class="live-filter-note">Date/name filters apply to archive only; live NWS alerts stay current.</span>
+          </form>
         </div>
         <nav class="mobile-jump" aria-label="Jump to dashboard panels">
           <a href="#map-panel">Warning map ↓</a
@@ -234,6 +244,7 @@
                 ><input id="toggle-archive" type="checkbox" checked /><i></i
                 >Warning polygons <b></b
               ></label>
+              <label class="map-toggle fire-toggle" title="Show wildfire perimeters matched to selected warnings"><input id="toggle-perimeters" type="checkbox"><i></i>Fire perimeters <b></b></label>
             </div>
             <details class="layer-menu" id="layer-menu">
               <summary title="Map overlays">
@@ -278,6 +289,7 @@
                   aria-label="Weather setup colors"
                   hidden
                 ></div>
+                <div id="fire-key" class="fire-key" hidden><i></i> Matched wildfire perimeter (not a warning boundary)</div>
                 <div
                   id="season-layers"
                   class="season-layers"
@@ -290,7 +302,7 @@
           <div class="map-note">
             <span
               ><span id="mapped-count" role="status">Loading polygons…</span
-              ><small id="tile-status" role="status" hidden></small></span
+              ><small id="fire-map-status" role="status">Loading perimeter context…</small><small id="tile-status" role="status" hidden></small></span
             ><button id="coverage-info" class="text-btn" type="button">
               Coverage notes
             </button>
@@ -328,6 +340,7 @@
             >
               <svg class="icon"><use href="#i-list" /></svg>Recent events
             </button>
+            <button id="tab-age" role="tab" aria-selected="false" aria-controls="panel-age" tabindex="-1" data-view="age">Burn age</button>
           </div>
           <div
             class="tab-panel heat-panel"
@@ -411,7 +424,7 @@
               ><input
                 id="search"
                 type="search"
-                placeholder="Search office, state or burn scar"
+                placeholder="Filter WFO table by office, state or burn scar"
                 aria-label="Search offices by code, city, state or burn scar"
             /></label>
             <div class="table-scroll">
@@ -486,6 +499,25 @@
               </button>
             </div>
           </div>
+          <div class="tab-panel age-panel" id="panel-age" role="tabpanel" aria-labelledby="tab-age" hidden>
+            <div class="age-scroll">
+              <div class="age-heading"><h3>Burn-scar age at FFW issuance</h3><p id="fire-context-status" role="status">Loading wildfire perimeter context…</p></div>
+              <div class="age-metrics">
+                <div><small>Warnings linked</small><strong id="age-linked">—</strong></div>
+                <div><small>Warning–fire pairs</small><strong id="age-pairs">—</strong></div>
+                <div><small>Matched fires</small><strong id="age-fires">—</strong></div>
+              </div>
+              <p id="age-unresolved" class="age-unresolved"></p>
+              <h4>Elapsed days since reported ignition or discovery</h4>
+              <div id="age-bars" class="age-bars" aria-label="Warning–fire pairs by age"></div>
+              <p class="age-note">Counts are warning–fire pairs; a warning naming multiple matched burns may appear more than once. Age is not an assessment of recovery or hazard.</p>
+              <h4>Matched fires in this selection</h4>
+              <p id="age-empty" class="empty">No confirmed fire matches in this selection.</p>
+              <div class="age-table-wrap"><table class="offices age-table"><thead><tr><th>Fire / source</th><th>Start date</th><th>FFWs</th><th>Median days</th></tr></thead><tbody id="age-fire-rows"></tbody></table></div>
+              <p class="age-note">Name + spatial intersection + earlier fire date required. Ambiguous, unmatched and pending warnings remain in all warning totals. Perimeters represent available archive boundaries, not necessarily the boundary at warning issuance. Sources: <a href="https://www.mtbs.gov/" target="_blank" rel="noopener">MTBS</a> (large fires, historical) and <a href="https://data-nifc.opendata.arcgis.com/" target="_blank" rel="noopener">NIFC WFIGS</a> (recent fires).</p>
+            </div>
+            <div class="drawer-footer"><span>Includes unmatched warnings in export</span><button id="export-age" type="button" class="small-btn" disabled>Export age CSV</button></div>
+          </div>
         </section>
       </div>
       <footer>
@@ -515,6 +547,8 @@
         issuances, dam or levee failures and generic safety advice. Each event
         links to its IEM warning record.
       </p>
+      <h3>Wildfire perimeter and burn-age context</h3>
+      <p>The optional perimeter overlay shows fires linked to the selected historical warnings by normalized name, positive-area intersection and a reported ignition/discovery date no later than warning issuance. Competing distinct matches are not guessed. MTBS primarily maps large burns; WFIGS coverage is recent and neither archive is exhaustive. The age tab summarizes warning–fire pairs, not debris-flow probability or burn-scar recovery. Context is checked daily or when the warning archive changes; live NWS alerts refresh independently.</p>
       <h3>What does the map show?</h3>
       <p>
         Roll the mouse wheel over the map to zoom toward the pointer, or use the
@@ -537,14 +571,14 @@
       <p>
         Peak season is the three consecutive calendar months with the most
         archived warnings for an office. Ties share the peak. This describes
-        issuance timing. Monthly and annual cells cover the full archive from
-        November 1, 2005 through the latest successful IEM check. Zero means
+        issuance timing. Monthly and annual cells cover the selected inclusive UTC dates, defaulting to the full archive
+        from November 1, 2005 through the latest successful IEM check. Zero means
         that the search found no qualifying initial warning for that period.
         Burn names come from the warning text and some remain unspecified.
-        Heatmap shares use each row’s full archive total. The heat map gives
+        Heatmap shares use each row’s selected warning total. The heat map gives
         regional weather context for the selected month. Annual cells identify
         the busiest month or months in that year. Each populated cell links to
-        its latest IEM warning record. The weather filter applies to archived
+        its latest IEM warning record. Date, burn-scar name and weather filters apply to archived
         warnings. Each live NWS warning remains visible in its selected region.
       </p>
       <h3>How is the meteorology identified?</h3>
