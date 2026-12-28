@@ -67,3 +67,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
+      - name: Refresh warning-linked wildfire perimeter context
+        id: firecontext
+        continue-on-error: true
+        run: python scripts/update_fire_context.py --if-needed
+      - name: Publish wildfire perimeter context
+        if: steps.firecontext.outcome == 'success'
+        run: |
+          git add -- data/fire_context.json
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Update wildfire perimeter context ($(date -u +'%F %R UTC'))"
+          git push origin HEAD:main
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+        id: firepublish
+      - name: Rebuild Pages for updated wildfire context
+        if: steps.firepublish.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
