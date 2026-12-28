@@ -67,6 +67,36 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
+      - name: Audit FFW and FFS lifecycles for historical emergencies
+        id: ffecontext
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          FULL_BACKFILL: ${{ inputs.backfill || false }}
+        run: |
+          if [[ "$FULL_BACKFILL" == "true" ]]; then
+            python scripts/update_ffe_context.py --backfill
+          else
+            python scripts/update_ffe_context.py
+          fi
+      - name: Publish historical FFE context
+        id: ffepublish
+        if: steps.ffecontext.outcome == 'success'
+        run: |
+          git add -- data/ffe_context.json
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Update historical FFE context ($(date -u +'%F %R UTC'))"
+          git push origin HEAD:main
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+      - name: Rebuild Pages for updated FFE context
+        if: steps.ffepublish.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
       - name: Refresh warning-linked wildfire perimeter context
         id: firecontext
         continue-on-error: true
