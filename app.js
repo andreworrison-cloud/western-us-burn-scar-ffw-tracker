@@ -1582,11 +1582,6 @@ function populateScarNames() {
     const o=el("option");o.value=name;o.label=fmt(n)+" warnings";return o;
   }));
 }
-function setArchiveFiltersOpen(open) {
-  $("archive-filters").hidden=!open;
-  $("archive-filter-toggle").setAttribute("aria-expanded",String(open));
-  updateWorkspaceStart();
-}
 function updateWorkspaceStart() {
   const grid=document.querySelector(".workspace-grid");
   if(!grid)return;
@@ -1594,9 +1589,6 @@ function updateWorkspaceStart() {
   if(top>=0&&top<3000)document.documentElement.style.setProperty("--workspace-start",top+"px");
 }
 function renderArchiveFilters() {
-  const active=!!(state.from||state.to||state.scar);
-  $("archive-filter-toggle").classList.toggle("has-filters",active);
-  $("archive-filter-toggle-text").textContent=active?"Date / burn scar filters · active":"Date / burn scar filters";
   if(state.meta) $("legend-years").textContent=legendPeriod();
   $("selection-status").textContent=state.meta?fmt(state.scopeFeatures.length)+(state.scopeFeatures.length===1?" selected warning · ":" selected warnings · ")+selectionPeriod()+(state.scar?" · "+state.scar:""):"Loading archive…";
   $("fit-selection").disabled=!state.scopeFeatures.some(f=>f.geometry);
@@ -1944,7 +1936,6 @@ addEventListener("popstate", () => {
   if (filterChanged) {
     for (const k of ["weather","from","to","scar"]) state[k]=settings[k];
     syncArchiveInputs();
-    if(state.from||state.to||state.scar)setArchiveFiltersOpen(true);
     prepareWeatherArchive();
     buildMapLayers();
   } else if (colorChanged) applyColor();
@@ -2041,8 +2032,7 @@ $("method-dialog").addEventListener("click", (e) => {
 });
 Object.assign(state, readPageSettings());
 syncArchiveInputs();
-setArchiveFiltersOpen(!!(state.from||state.to||state.scar));
-$("archive-filter-toggle").addEventListener("click",()=>setArchiveFiltersOpen($("archive-filters").hidden));
+updateWorkspaceStart();
 const workspaceObserver=new ResizeObserver(updateWorkspaceStart);
 workspaceObserver.observe(document.querySelector(".masthead"));
 workspaceObserver.observe($("archive-error"));

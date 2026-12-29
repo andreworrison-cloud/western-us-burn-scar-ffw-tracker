@@ -11,9 +11,9 @@
     <title>Western U.S. Burn-Scar Flash Flood Warning Tracker</title>
     <link rel="icon" href="./assets/mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
-    <link rel="stylesheet" href="./styles.css?v=layout3" />
+    <link rel="stylesheet" href="./styles.css?v=layout4" />
     <script defer src="./vendor/leaflet/leaflet.js"></script>
-    <script type="module" src="./app.js?v=layout3"></script>
+    <script type="module" src="./app.js?v=layout4"></script>
   </head>
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -117,6 +117,7 @@
           </article>
         </section>
         <div class="filter-strip">
+          <div class="region-row">
           <nav
             id="region-filters"
             class="region-filters"
@@ -143,6 +144,8 @@
               <span class="region-count" data-count="northwest"></span>
             </button>
           </nav>
+            <div class="query-line archive-method"><span id="weather-source">Weather setup matches terms in the initial FFW.</span><span>VTEC filter</span><code>/O.NEW.K***.FF.W./</code><span>+</span><code>Post-fire wording</code></div>
+          </div>
           <div class="filter-tools">
             <label class="weather-select" for="weather-filter"
               >Archived warning setup
@@ -154,14 +157,7 @@
                 <option value="all">All weather setups</option>
               </select>
             </label>
-            <span id="weather-source">Matches terms in the initial FFW.</span>
-            <div class="query-line">
-              <span>VTEC filter</span><code>/O.NEW.K***.FF.W./</code
-              ><span>+</span><code>Post-fire wording</code>
-            </div>
-            <button type="button" id="archive-filter-toggle" class="archive-filter-toggle" aria-expanded="false" aria-controls="archive-filters"><span id="archive-filter-toggle-text">Date / burn scar filters</span><span class="filter-chevron" aria-hidden="true">▾</span></button>
-          </div>
-          <form id="archive-filters" class="archive-filters" aria-label="Historical warning filters" hidden>
+            <form id="archive-filters" class="archive-filters" aria-label="Historical warning filters">
             <label>From (UTC)<input id="archive-from" type="date" aria-label="Start date UTC"></label>
             <label>Through (UTC)<input id="archive-to" type="date" aria-label="End date UTC"></label>
             <label class="scar-name-filter">Burn scar name<input id="scar-search" type="search" list="scar-options" placeholder="e.g. Bridge, Cameron Peak" maxlength="150" autocomplete="off"><datalist id="scar-options"></datalist></label>
@@ -170,7 +166,8 @@
             <button type="button" id="fit-selection" class="small-btn" disabled>Zoom to results</button>
             <div id="selection-status" class="selection-status" role="status"></div>
             <span class="live-filter-note">Date/name filters apply to archive only; live NWS alerts stay current.</span>
-          </form>
+            </form>
+          </div>
         </div>
         <nav class="mobile-jump" aria-label="Jump to dashboard panels">
           <a href="#map-panel">Warning map ↓</a

@@ -1792,17 +1792,28 @@ dialog p {
   .map-note .text-btn{flex:none;white-space:nowrap}
 }
 
-/* Keep the original overview visible above the fold; advanced historical filters
-   stay available on demand without changing the map's geography or data. */
-.archive-filter-toggle{display:inline-flex;align-items:center;gap:7px;min-height:29px;padding:4px 10px;border:1px solid #38516c;border-radius:5px;background:#142237;color:#cfe3f5;font:650 .74rem/1.2 "DM Sans",sans-serif;white-space:nowrap}
-.archive-filter-toggle:hover,.archive-filter-toggle:focus-visible,.archive-filter-toggle[aria-expanded=true]{border-color:var(--cyan);color:#9ae5ff}
-.archive-filter-toggle.has-filters{border-color:#42cffa;color:#8bdcf8;background:#19384f}
-.archive-filter-toggle .filter-chevron{color:#89bedc}
-.archive-filter-toggle[aria-expanded=true] .filter-chevron{transform:rotate(180deg)}
+/* Keep the usable viewport and compact heat readout. */
 @media(min-width:801px){
   .workspace-grid{height:clamp(530px,calc(100dvh - var(--workspace-start,265px)),1100px)}
   .heat-panel{gap:7px}
   .heat-readout{flex-basis:4.9rem;padding:5px 8px;gap:2px}
   #panel-heat:has(#heat-year[aria-pressed=true]) .heat-readout{flex-basis:5.75rem}
   .year-coverage{margin:0 0 2px}
+}
+
+/* Keep the date range and burn-scar filter always visible in the overview. 
+   At wide desktop sizes, all controls share one compact row. */
+.region-row{display:flex;align-items:center;flex-wrap:wrap;gap:5px 14px}
+.region-row .query-line{margin:0 0 0 auto;gap:5px 8px}
+.filter-tools .archive-filters{flex:1 1 100%;min-width:0}
+@media(min-width:1280px){
+  .filter-tools{gap:6px 12px}
+  .filter-tools .archive-filters{flex:1 1 780px;gap:5px 8px;margin:0;padding:0;border:0;align-items:end}
+  .archive-filters .scar-name-filter{flex:1 1 155px;min-width:155px;max-width:235px}
+  .archive-filters .selection-status{flex:1 1 190px;font-size:.68rem;line-height:1.35}
+  .archive-filters .live-filter-note{flex:0 1 170px;line-height:1.3}
+}
+@media(max-width:1279px){
+  .region-row .query-line{margin-left:0}
+  .filter-tools .archive-filters{margin-top:0}
 }
