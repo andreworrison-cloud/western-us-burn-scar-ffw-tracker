@@ -12,14 +12,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: npm install --no-save --no-package-lock playwright
-      - name: Verify paused Weather Setups and preserved functionality
+      - name: Verify published Weather Setups and preserved functionality
         run: |
-          python3 -m http.server 8765 > /tmp/tracker-qa-http.log 2>&1 &
           node <<'NODE'
           const {chromium}=require('playwright');
           const assert=require('node:assert/strict');
           const fs=require('node:fs');
-          const base='http://127.0.0.1:8765/';
+          const base='https://andreworrison-cloud.github.io/western-us-burn-scar-ffw-tracker/';
           let summary;
           let geo;
           const expected={all:33,southwest:6,rockies:11,california:9,northwest:7};
