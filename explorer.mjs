@@ -1,4 +1,4 @@
-// Region names match the office roster and the published IEM summary.
+// Display region names are defined by the stable WFO roster. Archived region labels are normalized by WFO at load time.
 export const regions = [
   {
     id: "southwest",
@@ -10,8 +10,8 @@ export const regions = [
   {
     id: "rockies",
     offices: "BOU PUB GJT SLC RIW CYS BYZ MSO TFX GGW LBF".split(" "),
-    name: "Southern & Central Rockies",
-    short: "Central & S. Rockies",
+    name: "Northern & Central Rockies",
+    short: "N. & Central Rockies",
     states: "CO, WY, UT, MT and North Platte, NE",
   },
   {

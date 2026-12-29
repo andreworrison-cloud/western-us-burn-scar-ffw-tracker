@@ -16,10 +16,12 @@ import {
   officeRowsForFeatures,
   weatherClass,
   weatherTypes,
-} from "./explorer.mjs?v=fire1";
+} from "./explorer.mjs?v=rockies2";
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString("en-US");
+const ARCHIVE_DELAY_MS = 75 * 60 * 1000;
+const FIRE_DELAY_MS = 30 * 3600000;
 const months = [
   "Jan",
   "Feb",
@@ -1360,7 +1362,7 @@ async function loadArchive() {
     $("last-sync-badge").dateTime = metadata.checked_through_utc;
     $("last-sync-badge").textContent = dateText(metadata.checked_through_utc);
     const stale =
-      Date.now() - Date.parse(metadata.checked_through_utc) > 3 * 3600000;
+      Date.now() - Date.parse(metadata.checked_through_utc) > ARCHIVE_DELAY_MS;
     $("last-sync-badge").closest(".stamp").classList.toggle("stale", stale);
     $("archive-status").dataset.state = stale ? "stale" : "ready";
     $("archive-status").querySelector("span").textContent = stale
@@ -1368,7 +1370,7 @@ async function loadArchive() {
       : "Archive ready";
     notifyArchive(
       stale
-        ? "The last IEM archive check was over three hours ago. NWS alerts refresh independently."
+        ? "The last IEM archive check was over 75 minutes ago. NWS alerts refresh independently."
         : "",
     );
     const firstLoad = !archiveInitialized;
@@ -1601,12 +1603,12 @@ function ageText(p) {
 }
 function contextMessage() {
   if(!state.fireContext) return state.fireError?"Perimeter context unavailable; warning archive is unaffected.":"Loading wildfire perimeter context…";
-  const c=state.fireContext, stale=Date.now()-Date.parse(c.checked_utc)>48*3600000;
+  const c=state.fireContext, stale=Date.now()-Date.parse(c.checked_utc)>FIRE_DELAY_MS;
   return (state.fireError||stale?"Cached fire context · ":"Fire context checked ")+dateText(c.checked_utc)+(state.meta?.geojson_sha256&&c.archive_sha256!==state.meta.geojson_sha256?" · newer warning archive; new matches pending":"");
 }
 function renderFireLayer() {
   const summary=summarizeAges(state.scopeFeatures,state.fireContext);
-  $("fire-map-status").textContent=state.fireContext?fmt(summary.fires.length)+(summary.fires.length===1?" linked fire perimeter · ":" linked fire perimeters · ")+((state.fireError||Date.now()-Date.parse(state.fireContext.checked_utc)>48*3600000)?"cached":"MTBS / WFIGS")+(state.meta?.geojson_sha256!==state.fireContext.archive_sha256?" · new matches pending":""):state.fireError?"Perimeter context unavailable":"Loading perimeter context…";
+  $("fire-map-status").textContent=state.fireContext?fmt(summary.fires.length)+(summary.fires.length===1?" linked fire perimeter · ":" linked fire perimeters · ")+((state.fireError||Date.now()-Date.parse(state.fireContext.checked_utc)>FIRE_DELAY_MS)?"cached":"MTBS / WFIGS")+(state.meta?.geojson_sha256!==state.fireContext.archive_sha256?" · new matches pending":""):state.fireError?"Perimeter context unavailable":"Loading perimeter context…";
   $("fire-key").hidden=!state.perimeters;
   if(!fireGroup) return;
   fireGroup.clearLayers();
@@ -1676,7 +1678,7 @@ async function loadFireContext() {
 function ffeContextMessage(){
   const c=state.ffeContext;
   if(!c)return state.ffeError?"FFE archive unavailable; FFW and live alert feeds are unaffected.":"Checking archived FFW / FFS lifecycles…";
-  const stale=state.ffeError||Date.now()-Date.parse(c.checked_through_utc)>3*3600000;
+  const stale=state.ffeError||Date.now()-Date.parse(c.checked_through_utc)>ARCHIVE_DELAY_MS;
   const lag=state.meta?.geojson_sha256!==c.archive_sha256||Date.parse(state.meta?.checked_through_utc||0)>Date.parse(c.checked_through_utc);
   return (stale?"Cached FFE context through ":"FFE archive checked through ")+dateText(c.checked_through_utc)+(lag?" · newer FFW check pending":"");
 }
@@ -1701,7 +1703,7 @@ function renderFFELayer(){
   $("stat-ffe").textContent=state.ffeContext?fmt(m.records.length)+" confirmed FFE"+(m.records.length===1?"":"s"):"FFE check pending";
   $("stat-ffe").title=ffeContextMessage();
   $("ffe-map-status").textContent=!state.ffeContext?(state.ffeError?"FFE context unavailable":"Checking FFE context…"):
-    fmt(m.records.length)+" confirmed FFE"+(m.records.length===1?"":"s")+(m.unknown?" · "+fmt(m.unknown)+" pending":"")+(state.ffeLayer?" · "+fmt(m.mapped)+" declaration polygons":"");
+    fmt(m.records.length)+" confirmed FFE"+(m.records.length===1?"":"s")+(m.unknown?" · "+fmt(m.unknown)+" pending":"")+(state.ffeLayer?" · "+fmt(m.mapped)+" declaration polygons":"")+(state.ffeError||Date.now()-Date.parse(state.ffeContext.checked_through_utc)>ARCHIVE_DELAY_MS?" · cached":"")+(state.meta?.geojson_sha256!==state.ffeContext.archive_sha256||Date.parse(state.meta?.checked_through_utc||0)>Date.parse(state.ffeContext.checked_through_utc)?" · newer archive pending":"");
   $("ffe-key").hidden=!state.ffeLayer;
   if(!ffeGroup)return;
   ffeGroup.clearLayers();ffeMapEvents.clear();
