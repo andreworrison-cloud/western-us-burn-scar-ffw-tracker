@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
     <link rel="stylesheet" href="./styles.css?v=split7" />
     <script defer src="./vendor/leaflet/leaflet.js"></script>
-    <script type="module" src="./app.js?v=results8"></script>
+    <script type="module" src="./app.js?v=metpause9"></script>
   </head>
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -144,17 +144,18 @@
               <span class="region-count" data-count="northwest"></span>
             </button>
           </nav>
-            <div class="query-line archive-method"><span id="weather-source">Weather setup matches terms in the initial FFW.</span><span>VTEC filter</span><code>/O.NEW.K***.FF.W./</code><span>+</span><code>Post-fire wording</code></div>
+            <div class="query-line archive-method"><span id="weather-source">Meteorological research underway.</span><span>VTEC filter</span><code>/O.NEW.K***.FF.W./</code><span>+</span><code>Post-fire wording</code></div>
           </div>
           <div class="filter-tools">
             <label class="weather-select" for="weather-filter"
-              >Archived warning setup
+              >Weather Setups
               <select
                 id="weather-filter"
                 aria-describedby="weather-source"
-                title="Weather terms in the initial warning text"
+                title="Meteorological classification under research"
+                disabled
               >
-                <option value="all">All weather setups</option>
+                <option value="all">Coming Soon</option>
               </select>
             </label>
             <form id="archive-filters" class="archive-filters" aria-label="Historical warning filters">
@@ -279,7 +280,7 @@
                   <label for="color-select">Color warning polygons by</label>
                   <select id="color-select">
                     <option value="season">Issuance season</option>
-                    <option value="weather">Warning meteorology</option>
+                    <option value="weather" disabled>Weather Setups — Coming Soon</option>
                   </select>
                 </div>
                 <div
@@ -544,7 +545,7 @@
                 <h4>First confirmed declaration by event</h4>
                 <p id="ffe-empty" class="empty">No confirmed FFEs in the current selection.</p>
                 <div class="age-table-wrap"><table class="offices ffe-inventory"><thead><tr><th>WFO / burn scar</th><th>FFE UTC</th><th>Stage</th><th>Burn age at FFE</th><th>Initial FFW setup</th><th>Record</th></tr></thead><tbody id="ffe-inventory-rows"></tbody></table></div>
-                <p class="age-note">Select a fire/WFO to locate the first emergency declaration polygon. Age uses the warning-linked MTBS/WFIGS reported start date if available; named burns and meteorology use the initial FFW.</p>
+                <p class="age-note">Select a fire/WFO to locate the first emergency declaration polygon. Age uses the warning-linked MTBS/WFIGS reported start date if available; named burns use the initial FFW. Meteorological classification is under research.</p>
               </section>
               <section data-ffe-section="heat" hidden>
                 <h4>Confirmed FFE declarations by region / WFO</h4>
@@ -554,7 +555,7 @@
                 <p class="age-note">Dates in the header filter initial FFW issuances. Heat-map dates use the first FFE declaration, which may occur on the following UTC date.</p>
               </section>
               <section data-ffe-section="context" hidden>
-                <h4>Weather setup in initial warning text</h4>
+                <h4>Weather Setups</h4>
                 <div id="ffe-weather-rows" class="ffe-weather-rows"></div>
                 <h4>Burn age comparison at initial FFW issuance</h4>
                 <p class="age-note" id="ffe-age-comparison-note"></p>
@@ -599,13 +600,12 @@
       <h3>Wildfire perimeter and burn-age context</h3>
       <p>The optional perimeter overlay shows fires linked to the selected historical warnings by normalized name, positive-area intersection and a reported ignition/discovery date no later than warning issuance. Competing distinct matches are not guessed. MTBS primarily maps large burns; WFIGS coverage is recent and neither archive is exhaustive. The age tab summarizes warning–fire pairs, not debris-flow probability or burn-scar recovery. Context is checked daily or when the warning archive changes; live NWS alerts refresh independently.</p>
       <h3>Historical Flash Flood Emergencies</h3>
-      <p>Historical FFE context examines initial FFW and follow-up FFS products in the same operational FF.W lifecycle. One event is counted at its first archived formal emergency declaration, or catastrophic damage-threat tag. The historical FFE layer uses the declaration bulletin's LAT...LON polygon, not necessarily the original warning footprint. Emergency statistics retain the same initial-warning date/name/region/weather filters as the FFW archive. Sources are the IEM AFOS archive and a separate IEM emergency-index cross-check; incomplete lifecycles are labeled rather than assumed non-emergency. This is an archive of warning severity, not verified impact frequency, and it does not change the live NWS alert feed.</p>
+      <p>Historical FFE context examines initial FFW and follow-up FFS products in the same operational FF.W lifecycle. One event is counted at its first archived formal emergency declaration, or catastrophic damage-threat tag. The historical FFE layer uses the declaration bulletin's LAT...LON polygon, not necessarily the original warning footprint. Emergency statistics retain the same initial-warning date/name/region filters as the FFW archive. Sources are the IEM AFOS archive and a separate IEM emergency-index cross-check; incomplete lifecycles are labeled rather than assumed non-emergency. This is an archive of warning severity, not verified impact frequency, and it does not change the live NWS alert feed.</p>
       <h3>What does the map show?</h3>
       <p>
         Roll the mouse wheel over the map to zoom toward the pointer, or use the
         + and − buttons. Polygons show the initial NWS warning footprint. The
-        legend lets you color them by issuance season or meteorology named in
-        the warning. A
+        legend lets you color them by issuance season. A
         burn-scar perimeter may cover a different area. If the initial IEM
         polygon is unavailable, the tracker uses coordinates printed in that
         warning. A text-verified warning with no usable shape still contributes
@@ -629,19 +629,16 @@
         Heatmap shares use each row’s selected warning total. The heat map gives
         regional weather context for the selected month. Annual cells identify
         the busiest month or months in that year. Each populated cell links to
-        its latest IEM warning record. Date, burn-scar name and weather filters apply to archived
+        its latest IEM warning record. Date and burn-scar name filters apply to archived
         warnings. Each live NWS warning remains visible in its selected region.
       </p>
       <h3>How is the meteorology identified?</h3>
       <p>
-        The tracker searches the initial warning segment for explicit mentions
-        of thunderstorms, monsoon, an atmospheric river, a front, rainbands or a
-        tropical cyclone. Open a polygon or a recent event to read the
-        supporting wording. A warning can match several terms and counts once in
-        the archive. “No tracked setup named” means the segment did not identify
-        any of these setups. Short-fuse warnings often describe local rainfall
-        without naming its larger-scale cause. Establishing that cause requires
-        additional weather data.
+        Weather Setups is temporarily unavailable while we research historical
+        meteorological drivers using archived WPC mesoscale precipitation
+        discussions, analyzed weather fields and observations. Warning excerpts
+        remain available as source evidence, but do not establish the cause of
+        an event. Seasonal windows describe issuance timing, not attribution.
       </p>
       <p class="source-list">
         <a
