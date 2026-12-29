@@ -118,9 +118,24 @@ jobs:
                   await page.waitForFunction(z=>window.__qaMap.getZoom()>z,z);
                   await page.locator('#map-reset').click();
                   const before=await page.evaluate(()=>window.__qaMap.getZoom());
-                  const box=await page.locator('#map').boundingBox();
-                  await page.mouse.move(box.x+box.width*.63,box.y+box.height*.48);await page.mouse.wheel(0,-400);
-                  await page.waitForFunction(z=>window.__qaMap.getZoom()>z,before);
+                  await page.waitForTimeout(500);
+                  await page.locator('#map').scrollIntoViewIfNeeded();
+                  const wheelInfo=await page.evaluate(()=>{
+                    const m=document.querySelector('#map'),r=m.getBoundingClientRect();
+                    const pts=[.63,.72,.5].flatMap(f=>[.42,.48,.54].map(g=>({x:r.x+r.width*f,y:r.y+r.height*g})));
+                    const pt=pts.find(p=>m.contains(document.elementFromPoint(p.x,p.y)));
+                    return {pt,zoom:window.__qaMap.getZoom(),enabled:window.__qaMap.scrollWheelZoom.enabled(),rect:[r.x,r.y,r.width,r.height]};
+                  });
+                  console.log('LIVE_WHEEL_TARGET',JSON.stringify(wheelInfo));
+                  assert(wheelInfo.enabled&&wheelInfo.pt,'wheel enabled and unobstructed map target');
+                  await page.mouse.move(wheelInfo.pt.x,wheelInfo.pt.y);
+                  await page.waitForTimeout(100);
+                  for(let i=0;i<3;i++){
+                    await page.mouse.wheel(0,-240);await page.waitForTimeout(800);
+                    if(await page.evaluate(z=>window.__qaMap.getZoom()>z,wheelInfo.zoom))break;
+                  }
+                  assert(await page.evaluate(z=>window.__qaMap.getZoom()>z,wheelInfo.zoom),'wheel zoom failed in map');
+                  console.log('LIVE_MOUSE_WHEEL_PASS');
                   await page.locator('#map-reset').click();
                   await page.waitForFunction(()=>!document.querySelector('#active-status').textContent.includes('Checking'),{},{timeout:45000});
                   console.log('FULL_FUNCTIONALITY_PASS',JSON.stringify({archive:await page.locator('#archive-status').textContent(),live:await page.locator('#active-status').textContent(),active:await page.locator('#stat-active').textContent(),ffe:await page.locator('#stat-ffe').textContent(),fire:await page.locator('#fire-map-status').textContent(),weatherChoices:opts}));
