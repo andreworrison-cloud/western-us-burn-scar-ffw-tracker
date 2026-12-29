@@ -13,15 +13,21 @@ jobs:
       - uses: actions/checkout@v4
       - run: npm install --no-save --no-package-lock playwright
       - run: |
-          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/map-reset.log 2>&1 &
           node <<'NODE'
           const {chromium}=require('playwright'),assert=require('node:assert/strict');
           (async()=>{
+            const baseUrl='https://andreworrison-cloud.github.io/western-us-burn-scar-ffw-tracker/';
+            let published=false;
+            for(let i=0;i<40;i++){
+              try{const r=await fetch(baseUrl+'?qa='+Date.now(),{cache:'no-store'});if((await r.text()).includes('app.js?v=mapfit6')){published=true;break}}catch{}
+              await new Promise(r=>setTimeout(r,3000));
+            }
+            assert(published,'final reset change awaiting Pages publish');
             const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
             try{
               const page=await browser.newPage({viewport:{width:1895,height:934}});
               await page.route('**/vendor/leaflet/leaflet.js',async route=>{const res=await route.fetch();await route.fulfill({response:res,body:(await res.text())+'\nL.Map.addInitHook(function(){window.__qaMap=this;});'})});
-              await page.goto('http://127.0.0.1:8765/?view=heat',{waitUntil:'domcontentloaded'});
+              await page.goto(baseUrl+'?view=heat&qa='+Date.now(),{waitUntil:'domcontentloaded'});
               await page.waitForFunction(()=>document.querySelector('#selection-status').textContent.includes('selected warnings')&&window.__qaMap);
               await page.waitForTimeout(400);
               const getFit=()=>page.evaluate(()=>({z:window.__qaMap.getZoom(),lat:window.__qaMap.getCenter().lat,lng:window.__qaMap.getCenter().lng}));
