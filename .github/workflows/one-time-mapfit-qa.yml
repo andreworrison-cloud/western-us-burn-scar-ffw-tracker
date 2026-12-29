@@ -1,0 +1,127 @@
+name: One-time geographic and functionality QA
+on:
+  push:
+    branches: [qa/mapfit-stability-20261229]
+    paths: ['.github/workflows/one-time-mapfit-qa.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save --no-package-lock playwright
+      - name: Test candidate using actual archive and browser
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/qa-server.log 2>&1 &
+          node <<'NODE'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          const fs=require('node:fs');
+          const base='http://127.0.0.1:8765/';
+          const summary=JSON.parse(fs.readFileSync('data/wfo_summary.json'));
+          const geo=JSON.parse(fs.readFileSync('data/burn_scar_polygons.geojson'));
+          const expected={all:33,southwest:6,rockies:11,california:9,northwest:7};
+          const regionsPromise=import('./explorer.mjs');
+          const allPoints=(a,p)=>{if(typeof a[0]==='number'){p.push([a[1],a[0]]);return}for(const b of a)allPoints(b,p)};
+          (async()=>{
+            const {regions}=await regionsPromise;
+            const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
+            try{
+              for(const [width,height] of [[1895,934],[1366,768],[390,844]]){
+                const page=await browser.newPage({viewport:{width,height}});
+                const errors=[];
+                page.on('pageerror',e=>errors.push(e.message));
+                await page.route('**/vendor/leaflet/leaflet.js',async route=>{
+                  const res=await route.fetch();
+                  await route.fulfill({response:res,body:(await res.text())+'\nL.Map.addInitHook(function(){window.__qaMap=this;});'});
+                });
+                await page.goto(base+'?view=heat',{waitUntil:'domcontentloaded'});
+                await page.waitForFunction(()=>document.querySelector('#selection-status').textContent.includes('selected warnings')&&!!window.__qaMap,{}, {timeout:60000});
+                await page.locator('#heat-table table').first().waitFor({state:'visible'});
+                await page.waitForTimeout(300);
+                for(const s of ['#archive-from','#archive-to','#scar-search','#clear-archive-filters','#fit-selection','#weather-filter','#map-key','#tab-heat','#tab-wfo','#tab-recent','#tab-age','#tab-ffe'])assert(await page.locator(s).isVisible(),'missing '+s);
+                assert.equal(await page.locator('input[name=basemap]').count(),4);
+                const ids=width>=800?Object.keys(expected):['all','california'];
+                for(const id of ids){
+                  await page.locator('[data-region="'+id+'"]').click();
+                  await page.waitForFunction(id=>document.querySelector('[data-region="'+id+'"]').getAttribute('aria-pressed')==='true',id);
+                  const codes=new Set(id==='all'?summary.wfos.map(x=>x.wfo):regions.find(x=>x.id===id).offices);
+                  assert.equal(codes.size,expected[id]);
+                  const points=[];
+                  for(const w of summary.wfos)if(codes.has(w.wfo))points.push([w.lat,w.lon]);
+                  for(const f of geo.features)if(f.geometry&&codes.has(f.properties.wfo))allPoints(f.geometry.coordinates,points);
+                  const minLat=Math.min(...points.map(x=>x[0])),maxLat=Math.max(...points.map(x=>x[0])),minLon=Math.min(...points.map(x=>x[1])),maxLon=Math.max(...points.map(x=>x[1]));
+                  const m=await page.evaluate(([minLat,maxLat,minLon,maxLon])=>{
+                    const map=window.__qaMap,b=map.getBounds(),size=map.getSize();
+                    return {zoom:map.getZoom(),bounds:[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()],data:[minLat,minLon,maxLat,maxLon],map:[size.x,size.y],top:map.latLngToContainerPoint([maxLat,minLon]).y,bottom:map.latLngToContainerPoint([minLat,maxLon]).y,left:map.latLngToContainerPoint([maxLat,minLon]).x,right:map.latLngToContainerPoint([minLat,maxLon]).x,scrollWidth:document.documentElement.scrollWidth,status:document.querySelector('#selection-status').textContent};
+                  },[minLat,maxLat,minLon,maxLon]);
+                  assert(m.bounds[0]<minLat&&m.bounds[1]<minLon&&m.bounds[2]>maxLat&&m.bounds[3]>maxLon,'cropped '+id+' '+JSON.stringify(m));
+                  assert(m.scrollWidth<=width+2,'horizontal overflow');
+                  if(id==='all'&&width>=1800)assert(m.bounds[3]<-96,'unnecessary eastern extent '+JSON.stringify(m));
+                  console.log('REGION_FIT_PASS',width,id,JSON.stringify(m));
+                }
+                if(width===1895){
+                  await page.locator('#map-reset').click();
+                  await page.locator('#tab-heat').click();
+                  await page.locator('#heat-year').click();
+                  await page.waitForFunction(()=>document.querySelector('#heat-year').getAttribute('aria-pressed')==='true');
+                  assert((await page.locator('#heat-table').textContent()).includes('2005'));
+                  assert((await page.locator('#heat-table').textContent()).includes('2026'));
+                  await page.locator('#unit-share').click();
+                  await page.locator('#unit-count').click();
+                  await page.locator('#heat-month').click();
+                  await page.locator('#archive-from').fill('2024-07-20');
+                  await page.locator('#archive-to').fill('2024-07-20');
+                  await page.locator('#scar-search').fill('South Fork');
+                  await page.locator('#archive-filters button[type=submit]').click();
+                  await page.waitForFunction(()=>document.querySelector('#selection-status').textContent.includes('3 selected warnings'));
+                  await page.locator('#tab-ffe').click();
+                  await page.waitForFunction(()=>document.querySelector('#stat-ffe').textContent.includes('3 confirmed FFEs'),{},{timeout:20000});
+                  await page.locator('#fit-selection').click();
+                  const focused=await page.evaluate(()=>window.__qaMap.getZoom());
+                  assert(focused>7,'Zoom to results failed');
+                  await page.locator('#clear-archive-filters').click();
+                  await page.waitForFunction(n=>document.querySelector('#selection-status').textContent.includes(n.toLocaleString('en-US')+' selected warnings'),geo.features.length);
+                  await page.locator('#map-reset').click();
+                  await page.locator('#tab-age').click();
+                  await page.waitForFunction(()=>!document.querySelector('#fire-context-status').textContent.includes('Loading'),{},{timeout:60000});
+                  assert((await page.locator('#age-linked').textContent()).trim()!=='—');
+                  for(const name of ['wfo','recent','heat','ffe']){await page.locator('#tab-'+name).click();assert(await page.locator('#panel-'+name).isVisible())}
+                  for(const value of ['topo','imagery','osm','dark']){
+                    await page.locator('input[name=basemap][value="'+value+'"]').check();
+                    await page.waitForFunction(v=>document.querySelector('#map').dataset.basemap===v,value);
+                  }
+                  await page.locator('#toggle-perimeters').check();
+                  await page.locator('#toggle-ffe').check();
+                  assert(await page.locator('#toggle-perimeters').isChecked()&&await page.locator('#toggle-ffe').isChecked());
+                  await page.locator('#toggle-perimeters').uncheck();
+                  await page.locator('#toggle-ffe').uncheck();
+                  await page.locator('#toggle-borders').uncheck();await page.locator('#toggle-borders').check();
+                  await page.locator('#toggle-labels').uncheck();await page.locator('#toggle-labels').check();
+                  await page.locator('#toggle-archive').uncheck();await page.locator('#toggle-archive').check();
+                  const opts=await page.locator('#weather-filter option').evaluateAll(a=>a.map(x=>x.value));
+                  assert(opts.length>2);
+                  await page.locator('#weather-filter').selectOption(opts.find(x=>x!=='all'));
+                  await page.locator('#weather-filter').selectOption('all');
+                  await page.locator('#color-select').selectOption('weather');
+                  await page.locator('#color-select').selectOption('season');
+                  const z=await page.evaluate(()=>window.__qaMap.getZoom());
+                  await page.locator('.leaflet-control-zoom-in').click();
+                  await page.waitForFunction(z=>window.__qaMap.getZoom()>z,z);
+                  await page.locator('#map-reset').click();
+                  const before=await page.evaluate(()=>window.__qaMap.getZoom());
+                  const box=await page.locator('#map').boundingBox();
+                  await page.mouse.move(box.x+box.width*.63,box.y+box.height*.48);await page.mouse.wheel(0,-400);
+                  await page.waitForFunction(z=>window.__qaMap.getZoom()>z,before);
+                  await page.locator('#map-reset').click();
+                  await page.waitForFunction(()=>!document.querySelector('#active-status').textContent.includes('Checking'),{},{timeout:45000});
+                  console.log('FULL_FUNCTIONALITY_PASS',JSON.stringify({archive:await page.locator('#archive-status').textContent(),live:await page.locator('#active-status').textContent(),active:await page.locator('#stat-active').textContent(),ffe:await page.locator('#stat-ffe').textContent(),fire:await page.locator('#fire-map-status').textContent(),weatherChoices:opts}));
+                }
+                assert.deepEqual(errors,[],'browser errors');
+                await page.close();
+              }
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          NODE

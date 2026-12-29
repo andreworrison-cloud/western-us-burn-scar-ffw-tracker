@@ -105,7 +105,9 @@ let archiveRenderer,
   lastPoll = 0,
   activeBusy = false,
   archiveBusy = false,
-  archiveInitialized = false;
+  archiveInitialized = false,
+  regionViewPinned = true,
+  fittingRegion = false;
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -156,20 +158,43 @@ function inScope(name) {
 }
 function fitRegion() {
   if (!map) return;
-  const region = selectedRegion();
-  const bounds = L.latLngBounds([]);
-  for (const [name, group] of regionLayers)
-    if ((!region || region.name === name) && group.bounds.isValid())
-      bounds.extend(group.bounds);
-  const extent = bounds.isValid() ? bounds : fullBounds;
-  const height = map.getSize().y;
-  map.stop();
-  map.fitBounds(extent, {
-    paddingTopLeft: [22, height < 450 ? 48 : 55],
-    paddingBottomRight: [22, height < 450 ? 55 : 70],
-    animate: false,
-    maxZoom: 8,
-  });
+  regionViewPinned = true;
+  fittingRegion = true;
+  try {
+    map.invalidateSize({pan: true, animate: false});
+    const region = selectedRegion();
+    const bounds = L.latLngBounds([]);
+    for (const [name, group] of regionLayers)
+      if ((!region || region.name === name) && group.bounds.isValid())
+        bounds.extend(group.bounds);
+    const extent = bounds.isValid() ? bounds : L.latLngBounds(fullBounds);
+    const size = map.getSize();
+    const toolbar = document.querySelector(".map-tools");
+    const top = Math.min(84, Math.max(38, (toolbar?.offsetHeight || 30) + 16));
+    const bottom = size.y < 450 ? 30 : 27;
+    map.stop();
+    map.fitBounds(extent, {
+      paddingTopLeft: [20, top],
+      paddingBottomRight: [20, bottom],
+      animate: false,
+      maxZoom: 8,
+    });
+    // A horizontal map can otherwise reveal much of the central U.S. simply
+    // because the western region is taller than it is wide in Web Mercator.
+    // Keep the full geographic extent, with an east-side context margin, and
+    // leave any necessary additional space toward the Pacific/legend.
+    if (state.region === "all" && size.x > size.y * 1.2) {
+      const z = map.getZoom();
+      const center = map.project(map.getCenter(), z);
+      const nw = map.project(extent.getNorthWest(), z);
+      const se = map.project(extent.getSouthEast(), z);
+      const eastMargin = Math.max(36, Math.min(76, size.x * 0.085));
+      const minCenterX = se.x + eastMargin - size.x / 2;
+      const maxCenterX = nw.x - 20 + size.x / 2;
+      if (minCenterX <= maxCenterX && minCenterX < center.x)
+        map.setView(map.unproject([minCenterX, center.y], z), z, {animate:false});
+    }
+  } finally { fittingRegion = false; }
 }
 const tiles = "https://server.arcgisonline.com/ArcGIS/rest/services/";
 const esri =
@@ -391,8 +416,16 @@ function setupMap() {
     coordinates(map.getCenter());
   });
   coordinates(map.getCenter());
+  map.on("dragstart zoomstart", () => {
+    if (!fittingRegion) regionViewPinned = false;
+  });
+  let fitFrame = 0;
   new ResizeObserver(() => {
-    map.invalidateSize({ pan: false });
+    cancelAnimationFrame(fitFrame);
+    fitFrame = requestAnimationFrame(() => {
+      if (regionViewPinned) fitRegion();
+      else map.invalidateSize({pan:true,animate:false});
+    });
   }).observe($("map"));
 }
 function renderOfficeLabels() {
@@ -637,6 +670,7 @@ function bringMapIntoView() {
 function focusOffice(code) {
   const marker = mapOffices.get(code);
   if (!marker) return;
+  regionViewPinned = false;
   state.selected = code;
   renderTable();
   $("toggle-offices").checked = true;
@@ -653,6 +687,7 @@ function focusOffice(code) {
 function focusEvent(uid) {
   const layer = mapEvents.get(uid);
   if (!layer) return;
+  regionViewPinned = false;
   $("toggle-archive").checked = true;
   const event = state.events.get(uid);
   $("season-" + seasonForMonth(event.properties.month).id).checked = true;
@@ -1597,7 +1632,7 @@ function fitSelectedWarnings() {
   if(!map) return;
   const b=L.latLngBounds([]);
   for(const f of state.scopeFeatures) {const l=mapEvents.get(f.properties.event_uid); if(l) b.extend(l.getBounds());}
-  if(b.isValid()) {bringMapIntoView();map.fitBounds(b,{padding:[45,45],maxZoom:11,animate:false});}
+  if(b.isValid()) {regionViewPinned=false;bringMapIntoView();map.fitBounds(b,{padding:[45,45],maxZoom:11,animate:false});}
 }
 function ageText(p) {
   const matches=warningMatches(p,state.fireContext);
@@ -1731,7 +1766,7 @@ function focusFFE(uid){
   setFFEVisible(true);
   const l=ffeMapEvents.get(uid);
   if(!l||!map)return;
-  bringMapIntoView();map.stop();map.fitBounds(l.getBounds(),{padding:[45,45],maxZoom:11});
+  regionViewPinned=false;bringMapIntoView();map.stop();map.fitBounds(l.getBounds(),{padding:[45,45],maxZoom:11});
   l.openPopup();
 }
 function ffeAgeLabel(item){
