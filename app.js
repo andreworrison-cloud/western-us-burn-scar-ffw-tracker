@@ -107,7 +107,8 @@ let archiveRenderer,
   archiveBusy = false,
   archiveInitialized = false,
   regionViewPinned = true,
-  fittingRegion = false;
+  fittingRegion = false,
+  pendingRegionFit = false;
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -159,6 +160,18 @@ function inScope(name) {
 function fitRegion() {
   if (!map) return;
   regionViewPinned = true;
+  // Leaflet's animated zoom may still be completing when Reset or a region
+  // button is clicked. Reapply the geographic preset once that zoom settles.
+  if (map._animatingZoom) {
+    if (!pendingRegionFit) {
+      pendingRegionFit = true;
+      map.once("zoomend", () => {
+        pendingRegionFit = false;
+        if (regionViewPinned) requestAnimationFrame(fitRegion);
+      });
+    }
+    return;
+  }
   fittingRegion = true;
   try {
     map.invalidateSize({pan: true, animate: false});
