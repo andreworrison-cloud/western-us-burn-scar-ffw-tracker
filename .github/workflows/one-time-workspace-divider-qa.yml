@@ -12,21 +12,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: npm install --no-save --no-package-lock playwright
-      - name: Verify workspace candidate in an actual browser
+      - name: Verify published workspace in an actual browser
         run: |
-          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/workspace-qa.log 2>&1 &
           node <<'NODE'
           const {chromium}=require('playwright');
           const assert=require('node:assert/strict');
           const fs=require('node:fs');
-          const base='http://127.0.0.1:8765/';
-          const summary=JSON.parse(fs.readFileSync('data/wfo_summary.json'));
-          const geo=JSON.parse(fs.readFileSync('data/burn_scar_polygons.geojson'));
+          const base='https://andreworrison-cloud.github.io/western-us-burn-scar-ffw-tracker/';
+          let summary;
+          let geo;
           const expected={all:33,southwest:6,rockies:11,california:9,northwest:7};
           const regionsPromise=import('./explorer.mjs');
           const allPoints=(a,p)=>{if(typeof a[0]==='number'){p.push([a[1],a[0]]);return}for(const b of a)allPoints(b,p)};
           (async()=>{
             const {regions}=await regionsPromise;
+            let published=false;
+            for(let i=0;i<42;i++){
+              try{const r=await fetch(base+'?qa='+Date.now(),{cache:'no-store'});
+                if((await r.text()).includes('app.js?v=split7')){published=true;break}
+              }catch(e){console.log(e.message)}
+              await new Promise(r=>setTimeout(r,3000));
+            }
+            assert(published,'Updated Pages HTML not yet published');
+            console.log('PUBLISHED_SPLIT_CONFIRMED');
+            const version='?qa='+Date.now();
+            [summary,geo]=await Promise.all(['data/wfo_summary.json','data/burn_scar_polygons.geojson'].map(path=>fetch(base+path+version).then(r=>r.json())));
             const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
             try{
               for(const [width,height] of [[1895,934],[1366,768],[390,844]]){
