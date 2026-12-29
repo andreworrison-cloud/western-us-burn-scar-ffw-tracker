@@ -1,0 +1,90 @@
+name: One-time public tracker and NWS feed QA
+on:
+  push:
+    branches: [qa/live-feed-20261229]
+    paths: ['.github/workflows/one-time-live-qa.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify published source and live NWS response
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {qualifyingAlerts} from './alerts.mjs';
+          import {regions} from './explorer.mjs';
+          const base='https://andreworrison-cloud.github.io/western-us-burn-scar-ffw-tracker/';
+          const stamp=Date.now();
+          async function get(url,options={}) {
+            const r=await fetch(url,{...options,signal:AbortSignal.timeout(30000)});
+            console.log('HTTP',r.status,url);
+            assert(r.ok,'HTTP failure '+url+' '+r.status); return r;
+          }
+          const issues=[];
+          let geo;
+          try {
+            const html=await (await get(base+'?qa='+stamp)).text();
+            assert(/data-region="rockies"[\s\S]{0,200}Northern &amp; Central Rockies/.test(html),'published region button missing new name');
+            const js=await (await get(base+'explorer.mjs?v=rockies2')).text();
+            assert(js.includes('name: "Northern & Central Rockies"'),'published analytics name wrong');
+            const app=await (await get(base+'app.js?v=ffe2')).text();
+            assert(app.includes('setInterval(pollActive, 120000)'),'poll cadence not present');
+            const meta=await (await get(base+'data/metadata.json?v='+stamp)).json();
+            const context=await (await get(base+'data/ffe_context.json?v='+stamp)).json();
+            geo=await (await get(base+'data/burn_scar_polygons.geojson?v='+stamp)).json();
+            assert(meta.geojson_sha256===context.archive_sha256 && meta.checked_through_utc===context.checked_through_utc,'published snapshots disagree');
+            assert.equal(geo.features.length,meta.total_verified_events);
+            console.log('PUBLIC_LABEL=PASS; 11 WFOs; public archive UTC='+meta.checked_through_utc+'; FFWs='+meta.total_verified_events+'; FFEs='+context.counts.confirmed);
+          } catch(e) {issues.push('PUBLIC '+e.message); console.error(e);}
+          try {
+            let url='https://api.weather.gov/alerts/active?event=Flash%20Flood%20Warning',all=[],seen=new Set(),cors;
+            while(url){
+              assert(!seen.has(url) && new URL(url).origin==='https://api.weather.gov','Invalid paging');
+              seen.add(url);
+              const r=await get(url,{headers:{'Origin':'https://andreworrison-cloud.github.io','Accept':'application/geo+json','User-Agent':'Western-US-Burn-Scar-FFW-Tracker QA (https://github.com/andreworrison-cloud/western-us-burn-scar-ffw-tracker)'}});
+              cors=r.headers.get('access-control-allow-origin');
+              console.log('NWS CORS',cors);
+              assert(cors==='*'||cors==='https://andreworrison-cloud.github.io','NWS did not allow Pages origin');
+              const page=await r.json();
+              assert(Array.isArray(page.features),'Invalid NWS response');
+              all.push(...page.features);url=page.pagination?.next||null;
+            }
+            if (!geo) geo=await (await get(base+'data/burn_scar_polygons.geojson?v='+stamp)).json();
+            const offices=new Set(regions.flatMap(r=>r.offices));
+            const archive=new Map(geo.features.map(f=>[f.properties.event_uid,f]));
+            const alerts=qualifyingAlerts(all,offices,archive);
+            console.log('NWS_LIVE=PASS; UTC='+new Date().toISOString()+'; nationwide active FFW CAP messages='+all.length+'; qualifying western burn-scar alerts='+alerts.length+'; polygon count='+alerts.filter(a=>a.geometry).length);
+          } catch(e) {issues.push('NWS '+e.message);console.error(e);}
+          if(issues.length) {console.error(issues);process.exitCode=1;}
+          JS
+      - name: Install browser automation for optional rendered-page test
+        if: always()
+        run: npm install --no-save --no-package-lock playwright
+      - name: Test rendered dashboard in Chrome
+        if: always()
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          import assert from 'node:assert/strict';
+          const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
+          try {
+            const page=await browser.newPage({viewport:{width:1500,height:950}});
+            const urls=[];
+            page.on('response',r=>{if(r.url().includes('api.weather.gov/alerts')) urls.push([r.status(),r.url()]);});
+            await page.goto('https://andreworrison-cloud.github.io/western-us-burn-scar-ffw-tracker/?region=rockies&view=ffe&ffeLayer=1',{waitUntil:'domcontentloaded',timeout:45000});
+            const label=page.locator('button[data-region="rockies"]');
+            await label.waitFor({state:'visible',timeout:45000});
+            assert.match(await label.innerText(),/Northern & Central Rockies/);
+            await page.waitForFunction(()=>document.querySelector('#active-status')?.textContent.includes('NWS checked'),{},{timeout:60000});
+            const stats=await page.locator('#stat-active').innerText();
+            assert(/^\d+$/.test(stats.trim()),'Active count is nonnumeric');
+            assert(urls.some(([s])=>s===200),'No HTTP 200 live alert response captured');
+            console.log('RENDERED_QA=PASS; region='+await label.innerText()+'; '+await page.locator('#active-status').innerText()+'; selected-region active='+stats+'; '+await page.locator('#stat-ffe').innerText()+'; responses='+JSON.stringify(urls));
+          } finally {await browser.close();}
+          JS
