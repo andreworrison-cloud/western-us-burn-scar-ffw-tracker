@@ -93,14 +93,12 @@ jobs:
                     await page.locator('input[name=basemap][value="'+value+'"]').check();
                     await page.waitForFunction(v=>document.querySelector('#map').dataset.basemap===v,value);
                   }
-                  await page.locator('label:has(#toggle-perimeters)').click();
-                  await page.locator('label:has(#toggle-ffe)').click();
-                  assert(await page.locator('#toggle-perimeters').isChecked()&&await page.locator('#toggle-ffe').isChecked());
-                  await page.locator('label:has(#toggle-perimeters)').click();
-                  await page.locator('label:has(#toggle-ffe)').click();
-                  await page.locator('label:has(#toggle-borders)').click();await page.locator('label:has(#toggle-borders)').click();
-                  await page.locator('label:has(#toggle-labels)').click();await page.locator('label:has(#toggle-labels)').click();
-                  await page.locator('label:has(#toggle-archive)').click();await page.locator('label:has(#toggle-archive)').click();
+                  const setToggle=async(id,on)=>{if(await page.locator('#'+id).isChecked()!==on)await page.locator('label:has(#'+id+')').click();assert.equal(await page.locator('#'+id).isChecked(),on,id)};
+                  await setToggle('toggle-perimeters',true);
+                  await setToggle('toggle-ffe',true);
+                  await setToggle('toggle-perimeters',false);
+                  await setToggle('toggle-ffe',false);
+                  for(const id of ['toggle-borders','toggle-labels','toggle-archive']){await setToggle(id,false);await setToggle(id,true)}
                   const opts=await page.locator('#weather-filter option').evaluateAll(a=>a.map(x=>x.value));
                   assert(opts.length>2);
                   await page.locator('#weather-filter').selectOption(opts.find(x=>x!=='all'));
