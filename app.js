@@ -495,18 +495,11 @@ function renderOfficeLabels() {
   }
 }
 function weatherDetails(event) {
-  const entries = Object.entries(event.weather_evidence || {});
-  if (!entries.length)
-    return el("p", weatherTypes[weatherClass(event)].label, "weather-note");
+  const quotes = new Set(Object.values(event.weather_evidence || {}));
+  if (!quotes.size) return document.createDocumentFragment();
   const box = el("details", null, "weather-evidence");
-  const summary = el(
-    "summary",
-    entries.map(([key]) => weatherTypes[key].label).join(" + "),
-  );
-  summary.title = "Read the weather wording in the initial warning";
-  box.append(summary);
-  for (const quote of new Set(entries.map(([, text]) => text)))
-    box.append(el("blockquote", quote));
+  box.append(el("summary", "Initial FFW wording"));
+  for (const quote of quotes) box.append(el("blockquote", quote));
   return box;
 }
 function polygonWeather(event) {
@@ -800,11 +793,16 @@ function readPageSettings() {
     regions.find((r) => r.id === params.get("region"))?.id || "all";
   const view = params.get("view");
   const basemap = params.get("basemap");
-  const weather = params.get("weather");
+  // Meteorological attribution is paused pending independent validation.
+  if (["https:", "http:"].includes(location.protocol) && (params.has("weather") || params.has("color"))) {
+    const url = new URL(location.href);
+    url.searchParams.delete("weather"); url.searchParams.delete("color");
+    history.replaceState(null, "", url);
+  }
   return {
     region,
-    weather: Object.hasOwn(weatherTypes, weather) ? weather : "all",
-    color: params.get("color") === "weather" ? "weather" : "season",
+    weather: "all",
+    color: "season",
     heat: params.get("heat") === "year" ? "year" : "month",
     view: ["wfo", "heat", "recent", "age", "ffe"].includes(view) ? view : defaultView(region),
     basemap: Object.hasOwn(sources, basemap) ? basemap : "dark",
@@ -874,39 +872,9 @@ function prepareWeatherArchive() {
 }
 function renderWeatherChoices() {
   const select = $("weather-filter");
-  const counts = { all: 0 };
-  for (const { properties: p } of state.geo?.features || []) {
-    if (!inScope(p.region) || !matchesArchive(p,state)) continue;
-    counts.all++;
-    const keys = new Set([
-      weatherClass(p),
-      ...Object.keys(p.weather_evidence || {}),
-    ]);
-    for (const key of keys) counts[key] = (counts[key] || 0) + 1;
-  }
-  const choices = [
-    ["all", "All weather setups"],
-    ...Object.entries(weatherTypes)
-      .filter(
-        ([key]) => key !== "pending" || counts.pending || state.weather === key,
-      )
-      .map(([key, type]) => [key, type.label]),
-  ];
-  select.replaceChildren(
-    ...choices.map(([key, label]) => {
-      const option = el(
-        "option",
-        state.meta ? label + " (" + fmt(counts[key] || 0) + ")" : label,
-      );
-      option.value = key;
-      return option;
-    }),
-  );
-  select.value = state.weather;
-  $("weather-source").textContent =
-    state.meta && state.weather !== "all" && !counts[state.weather]
-      ? "No initial FFW in this region matches this setup."
-      : "Matches terms in the initial FFW.";
+  select.replaceChildren(new Option("Coming Soon", "all"));
+  select.disabled = true;
+  $("weather-source").textContent = "Meteorological research underway.";
 }
 function refreshScope() {
   state.scopeRows = state.filteredRows
@@ -1310,9 +1278,7 @@ function exportCsv() {
       r.name,
       r.state,
       r.region,
-      state.weather === "all"
-        ? "All weather setups"
-        : weatherTypes[state.weather].label,
+      "All warnings (classification pending)",
       state.from, state.to, state.scar,
       r.total_ffw,
       r.peak_season,
@@ -1910,7 +1876,7 @@ function renderFFEInventory(m){
     title.type="button";title.disabled=!ffeGeometry(item);title.addEventListener("click",()=>focusFFE(p.event_uid));
     name.append(title,el("small",p.event_uid),el("small",d.postfire_text?"Post-fire text in declaration":"Initial warning post-fire context"));
     const stamp=el("td",dateText(d.declared_utc)),stage=el("td",d.stage==="initial"?"Initial":"+"+fmt(d.delay_minutes)+" min"),
-      met=el("td",weatherTypes[weatherClass(p)]?.label||"Not specified"),age=el("td",ffeAgeLabel(item)),source=el("td");
+      met=el("td","Coming Soon"),age=el("td",ffeAgeLabel(item)),source=el("td");
     source.append(link("IEM",p.vtec_url));
     tr.append(name,stamp,stage,age,met,source);
     return tr;
@@ -1944,17 +1910,7 @@ function renderFFEHeat(m){
   $("ffe-heat-table").replaceChildren(table);
 }
 function renderFFEContext(m){
-  const groups=new Map();
-  for(const x of m.records){
-    const key=weatherClass(x.feature.properties);
-    groups.set(key,(groups.get(key)||0)+1);
-  }
-  const w=$("ffe-weather-rows");w.replaceChildren(...[...groups].sort((a,b)=>b[1]-a[1]).map(([key,n])=>{
-    const r=el("div",null,"ffe-context-row"),track=el("div",null,"age-bar-track"),bar=el("i");
-    bar.style.width=(100*n/Math.max(1,m.records.length))+"%";track.append(bar);
-    r.append(el("span",weatherTypes[key]?.label||key),track,el("strong",fmt(n)));return r;
-  }));
-  if(!groups.size)w.append(el("p","No confirmed FFEs in selection.","empty"));
+  $("ffe-weather-rows").replaceChildren(el("p","Coming Soon — meteorological research underway.","age-note"));
   $("ffe-age-comparison-note").textContent=fmt(m.ffeAgePairs)+" FFE warning–fire pairs / "+fmt(m.otherAgePairs)+" other screened warning–fire pairs with matched start dates. Both use age at initial FFW issuance; unmatched fires excluded.";
   const box=$("ffe-age-comparison");box.replaceChildren(...m.ageDist.map(b=>{
     const row=el("div",null,"ffe-compare-row"),bars=el("div",null,"ffe-compare-bars");
@@ -1992,7 +1948,7 @@ function renderFFE(){
 function ffeExportProps(item){
   const p=item.feature.properties,d=item.declaration,r=item.record;
   return {event_uid:p.event_uid,wfo:p.wfo,region:p.region,burn_scars:p.burn_scars.join(" / "),issued_utc:p.issued_utc,
-    ffe_declared_utc:d.declared_utc,stage:d.stage,escalation_minutes:d.delay_minutes,weather_setup:weatherTypes[weatherClass(p)]?.label||"Not specified",
+    ffe_declared_utc:d.declared_utc,stage:d.stage,escalation_minutes:d.delay_minutes,weather_setup:"Coming Soon",
     burn_age_at_ffe:ffeAgeLabel(item),declaration_mentions_postfire:d.postfire_text,
     evidence_type:d.evidence_type,evidence:d.evidence,product_filename:d.product_filename,vtec:d.vtec,
     geometry_source:d.geometry_source,initial_seen:r.initial_seen,vtec_url:p.vtec_url};
@@ -2073,16 +2029,9 @@ for (const button of document.querySelectorAll("[data-region]"))
   button.addEventListener("click", () => selectRegion(button.dataset.region));
 for (const radio of document.querySelectorAll('input[name="basemap"]'))
   radio.addEventListener("change", () => selectBasemap(radio.value));
-$("weather-filter").addEventListener("change", () => {
-  const selected = $("weather-filter").value;
-  if (selected !== "all") state.color = "weather";
-  state.weather = selected;
-  prepareWeatherArchive();
-  buildMapLayers();
-  selectRegion(state.region);
-});
+$("weather-filter").addEventListener("change", renderWeatherChoices);
 $("color-select").addEventListener("change", () => {
-  state.color = $("color-select").value;
+  state.color = "season";
   applyColor();
   writePageSettings();
 });
