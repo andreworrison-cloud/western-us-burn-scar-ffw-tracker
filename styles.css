@@ -1727,8 +1727,7 @@ dialog p {
 .age-table td:first-child,.age-table th:first-child{text-align:left;white-space:normal}
 .age-table td small{display:block;font-size:.61rem;color:var(--muted);margin-top:3px}
 .age-table .text-btn{text-align:left}
-@media (max-width:1200px){.tabs .icon{display:none}.tabs button{font-size:.74rem}.selection-status{flex-basis:100%}}
-@media (min-width:801px){.workspace-grid{height:clamp(530px,calc(100dvh - 335px),1100px)}}
+@media (max-width:1200px){.selection-status{flex-basis:100%}}
 @media (max-width:520px){.archive-filters label{max-width:100%}.scar-name-filter{flex-basis:100%;max-width:none}.archive-filters input[type=date]{width:124px}.age-metrics strong{font-size:.91rem}.tabs button{white-space:normal;line-height:1.15}}
 
 /* Historical Flash Flood Emergency context */
@@ -1780,5 +1779,15 @@ dialog p {
 .ffe-pct-row small{text-align:right;font-variant-numeric:tabular-nums;color:#d4e1f1}
 .ffe-pct-row .age-bar-track{height:10px}
 .ffe-footer span{margin-right:auto}
-@media(max-width:1600px){.tabs .icon{display:none}.tabs button{font-size:.74rem}}
 @media(max-width:520px){.ffe-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.tabs button{white-space:normal}.ffe-compare-row{grid-template-columns:74px 1fr}}
+
+/* Preserve the original desktop map and analytics proportions as more views are added.
+   The workspace height remains the original 100dvh - 265px with its original bounds. */
+.tabs{overflow-x:auto;scrollbar-width:thin}
+.tabs button{flex:1 0 auto;white-space:nowrap;padding-inline:5px}
+.tabs .icon{flex:none}
+@media(min-width:801px){
+  .map-note>span{display:flex;flex-wrap:wrap;align-items:center;gap:3px 9px;min-width:0}
+  #fire-map-status,#ffe-map-status{display:inline}
+  .map-note .text-btn{flex:none;white-space:nowrap}
+}
