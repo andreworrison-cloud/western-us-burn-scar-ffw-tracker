@@ -108,7 +108,8 @@ let archiveRenderer,
   archiveInitialized = false,
   regionViewPinned = true,
   fittingRegion = false,
-  pendingRegionFit = false;
+  pendingRegionFit = false,
+  pendingSelectionFit = false;
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -157,11 +158,38 @@ function selectedRegion() {
 function inScope(name) {
   return state.region === "all" || selectedRegion()?.name === name;
 }
+// Share the same viewport-aware padding and western framing between geographic
+// presets and archive result fits. Small filtered footprints stay centered.
+function fitWorkspaceBounds(extent, maxZoom, alignWesternEdge = false) {
+  const size = map.getSize();
+  const toolbar = document.querySelector(".map-tools");
+  const top = Math.min(84, Math.max(38, (toolbar?.offsetHeight || 30) + 16));
+  const bottom = size.y < 450 ? 30 : 27;
+  map.stop();
+  map.fitBounds(extent, {
+    paddingTopLeft: [20, top],
+    paddingBottomRight: [20, bottom],
+    animate: false,
+    maxZoom,
+  });
+  // Wide western views leave additional room toward the Pacific/legend instead
+  // of exposing unnecessary space across the central United States.
+  if (alignWesternEdge && size.x > size.y * 1.2) {
+    const z = map.getZoom();
+    const center = map.project(map.getCenter(), z);
+    const nw = map.project(extent.getNorthWest(), z);
+    const se = map.project(extent.getSouthEast(), z);
+    const eastMargin = Math.max(36, Math.min(76, size.x * 0.085));
+    const minCenterX = se.x + eastMargin - size.x / 2;
+    const maxCenterX = nw.x - 20 + size.x / 2;
+    if (minCenterX <= maxCenterX && minCenterX < center.x)
+      map.setView(map.unproject([minCenterX, center.y], z), z, {animate:false});
+  }
+}
 function fitRegion() {
   if (!map) return;
   regionViewPinned = true;
-  // Leaflet's animated zoom may still be completing when Reset or a region
-  // button is clicked. Reapply the geographic preset once that zoom settles.
+  // Preserve the immediate reset after an animated Leaflet zoom.
   if (map._animatingZoom) {
     if (!pendingRegionFit) {
       pendingRegionFit = true;
@@ -181,32 +209,7 @@ function fitRegion() {
       if ((!region || region.name === name) && group.bounds.isValid())
         bounds.extend(group.bounds);
     const extent = bounds.isValid() ? bounds : L.latLngBounds(fullBounds);
-    const size = map.getSize();
-    const toolbar = document.querySelector(".map-tools");
-    const top = Math.min(84, Math.max(38, (toolbar?.offsetHeight || 30) + 16));
-    const bottom = size.y < 450 ? 30 : 27;
-    map.stop();
-    map.fitBounds(extent, {
-      paddingTopLeft: [20, top],
-      paddingBottomRight: [20, bottom],
-      animate: false,
-      maxZoom: 8,
-    });
-    // A horizontal map can otherwise reveal much of the central U.S. simply
-    // because the western region is taller than it is wide in Web Mercator.
-    // Keep the full geographic extent, with an east-side context margin, and
-    // leave any necessary additional space toward the Pacific/legend.
-    if (state.region === "all" && size.x > size.y * 1.2) {
-      const z = map.getZoom();
-      const center = map.project(map.getCenter(), z);
-      const nw = map.project(extent.getNorthWest(), z);
-      const se = map.project(extent.getSouthEast(), z);
-      const eastMargin = Math.max(36, Math.min(76, size.x * 0.085));
-      const minCenterX = se.x + eastMargin - size.x / 2;
-      const maxCenterX = nw.x - 20 + size.x / 2;
-      if (minCenterX <= maxCenterX && minCenterX < center.x)
-        map.setView(map.unproject([minCenterX, center.y], z), z, {animate:false});
-    }
+    fitWorkspaceBounds(extent, 8, state.region === "all");
   } finally { fittingRegion = false; }
 }
 const tiles = "https://server.arcgisonline.com/ArcGIS/rest/services/";
@@ -1734,9 +1737,32 @@ function renderArchiveFilters() {
 }
 function fitSelectedWarnings() {
   if(!map) return;
+  // With no archive filters, the results are the complete selected region.
+  // Reuse its exact established geographic preset rather than recentering it.
+  if (state.weather === "all" && !state.from && !state.to && !state.scar) {
+    bringMapIntoView();
+    fitRegion();
+    return;
+  }
   const b=L.latLngBounds([]);
   for(const f of state.scopeFeatures) {const l=mapEvents.get(f.properties.event_uid); if(l) b.extend(l.getBounds());}
-  if(b.isValid()) {regionViewPinned=false;bringMapIntoView();map.fitBounds(b,{padding:[45,45],maxZoom:11,animate:false});}
+  if(!b.isValid()) return;
+  regionViewPinned=false;
+  bringMapIntoView();
+  if (map._animatingZoom) {
+    if (!pendingSelectionFit) {
+      pendingSelectionFit = true;
+      map.once("zoomend", () => {
+        pendingSelectionFit = false;
+        if (!regionViewPinned) requestAnimationFrame(fitSelectedWarnings);
+      });
+    }
+    return;
+  }
+  map.invalidateSize({pan:true,animate:false});
+  const broadWesternSelection = state.region === "all" &&
+    (b.getEast() - b.getWest() >= 12 || b.getNorth() - b.getSouth() >= 10);
+  fitWorkspaceBounds(b, 11, broadWesternSelection);
 }
 function ageText(p) {
   const matches=warningMatches(p,state.fireContext);
