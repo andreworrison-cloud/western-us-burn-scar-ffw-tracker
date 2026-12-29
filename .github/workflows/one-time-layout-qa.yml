@@ -1,0 +1,64 @@
+name: One-time map and analytics layout verification
+on:
+  push:
+    branches: [qa/layout-restoration-20261229]
+    paths: ['.github/workflows/one-time-layout-qa.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install browser test dependency
+        run: npm install --no-save --no-package-lock playwright
+      - name: Verify actual public layout and analytical views
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          import assert from 'node:assert/strict';
+          const base='https://andreworrison-cloud.github.io/western-us-burn-scar-ffw-tracker/';
+          for(let attempt=0;attempt<24;attempt++){
+            const r=await fetch(base+'?qa='+Date.now(),{signal:AbortSignal.timeout(15000)});
+            if(r.ok && (await r.text()).includes('styles.css?v=layout2')) break;
+            if(attempt===23) throw Error('Layout publication not yet available');
+            await new Promise(r=>setTimeout(r,5000));
+          }
+          const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
+          try {
+            for(const [width,height] of [[1366,768],[1440,900],[1920,1080],[390,844]]){
+              const page=await browser.newPage({viewport:{width,height}});
+              await page.goto(base+'?region=california&view=heat',{waitUntil:'domcontentloaded',timeout:40000});
+              await page.locator('#heat-table table').waitFor({state:'visible',timeout:50000});
+              const geometry=await page.evaluate(()=>{
+                const box=(s)=>{const r=document.querySelector(s).getBoundingClientRect();return {w:Math.round(r.width),h:Math.round(r.height),top:Math.round(r.top)}};
+                const tabs=document.querySelector('.tabs');
+                const map=document.querySelector('#map');
+                return {workspace:box('.workspace-grid'),map:box('#map'),analysis:box('#analytics'),heat:box('#heat-table'),tabFont:getComputedStyle(document.querySelector('#tab-heat')).fontSize,tabIcon:getComputedStyle(document.querySelector('#tab-heat .icon')).display,tabsClient:tabs.clientWidth,tabsScroll:tabs.scrollWidth,backgroundOptions:document.querySelectorAll('.background-choices input').length,heatRows:document.querySelectorAll('#heat-table tr').length,bodyWidth:document.documentElement.scrollWidth};
+              });
+              if(width>800){
+                const target=Math.max(530,Math.min(height-265,1100));
+                assert(Math.abs(geometry.workspace.h-target)<=2,'Original workspace height not restored');
+                assert.equal(geometry.analysis.h,geometry.workspace.h-1,'Map and analytics panels unequal');
+              }
+              assert(geometry.map.h>300 && geometry.heat.h>30,'Map or heat table unusably small');
+              assert(geometry.tabIcon!=='none','Original tab icons not restored');
+              assert.equal(geometry.backgroundOptions,4);
+              assert(geometry.heatRows>5);
+              assert(geometry.bodyWidth<=width+2,'Page has horizontal overflow');
+              console.log('LAYOUT_PASS '+width+'x'+height+' '+JSON.stringify(geometry));
+              await page.locator('#heat-year').click();
+              assert.match(await page.locator('#heat-table').innerText(),/2005/);
+              await page.locator('#tab-wfo').click();
+              await page.locator('#panel-wfo table').waitFor({state:'visible',timeout:10000});
+              await page.locator('#tab-age').click();
+              assert(await page.locator('#panel-age').isVisible());
+              await page.locator('#tab-ffe').click();
+              assert(await page.locator('#panel-ffe').isVisible());
+              console.log('TAB_INTERACTION_PASS '+width+'x'+height);
+              await page.close();
+            }
+          } finally {await browser.close();}
+          JS
