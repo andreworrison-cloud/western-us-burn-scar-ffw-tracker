@@ -1,8 +1,7 @@
 name: Update IEM Burn-Scar FFW Data
 
 on:
-  schedule:
-    - cron: "23,53 * * * *"
+  # Recurring triggers are provided by cron-job.org via workflow_dispatch.
   push:
     branches: [main]
     paths:
@@ -125,3 +124,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
+      - name: Validate source checks and published snapshots
+        if: always()
+        timeout-minutes: 5
+        env:
+          FFE_RESULT: ${{ steps.ffecontext.outcome }}
+          FIRE_RESULT: ${{ steps.firecontext.outcome }}
+          FIRE_PUSHED: ${{ steps.firepublish.outputs.pushed }}
+        run: |
+          if [[ "$FFE_RESULT" != "success" || "$FIRE_RESULT" != "success" ]]; then
+            echo "::error::FFE or fire-context refresh did not succeed; inspect the earlier steps. Last valid context remains available."
+            exit 1
+          fi
+          python scripts/verify_publication.py
