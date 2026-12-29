@@ -11,9 +11,9 @@
     <title>Western U.S. Burn-Scar Flash Flood Warning Tracker</title>
     <link rel="icon" href="./assets/mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
-    <link rel="stylesheet" href="./styles.css?v=layout2" />
+    <link rel="stylesheet" href="./styles.css?v=layout3" />
     <script defer src="./vendor/leaflet/leaflet.js"></script>
-    <script type="module" src="./app.js?v=ffe2"></script>
+    <script type="module" src="./app.js?v=layout3"></script>
   </head>
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -159,8 +159,9 @@
               <span>VTEC filter</span><code>/O.NEW.K***.FF.W./</code
               ><span>+</span><code>Post-fire wording</code>
             </div>
+            <button type="button" id="archive-filter-toggle" class="archive-filter-toggle" aria-expanded="false" aria-controls="archive-filters"><span id="archive-filter-toggle-text">Date / burn scar filters</span><span class="filter-chevron" aria-hidden="true">▾</span></button>
           </div>
-          <form id="archive-filters" class="archive-filters" aria-label="Historical warning filters">
+          <form id="archive-filters" class="archive-filters" aria-label="Historical warning filters" hidden>
             <label>From (UTC)<input id="archive-from" type="date" aria-label="Start date UTC"></label>
             <label>Through (UTC)<input id="archive-to" type="date" aria-label="End date UTC"></label>
             <label class="scar-name-filter">Burn scar name<input id="scar-search" type="search" list="scar-options" placeholder="e.g. Bridge, Cameron Peak" maxlength="150" autocomplete="off"><datalist id="scar-options"></datalist></label>

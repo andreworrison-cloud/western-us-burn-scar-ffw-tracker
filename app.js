@@ -1029,11 +1029,9 @@ function updateYearCoverage() {
   coverage.hidden = !state.meta;
   if (!coverage.hidden)
     coverage.textContent =
-      "Selection: " + selectionPeriod() + ". Archive coverage starts " +
-      dateFmt.format(new Date(state.meta.archive_start + "T00:00:00Z")) +
-      " and runs through " +
-      dateFmt.format(new Date(state.meta.checked_through_utc)) +
-      ". A zero means no qualifying initial warning.";
+      "Selection: " + selectionPeriod() + " · Archive: " +
+      state.meta.archive_start + "–" + state.meta.checked_through_utc.slice(0,10) +
+      " · 0 = no qualifying warning.";
 }
 function renderHeat() {
   const monthly = state.heat === "month",
@@ -1584,7 +1582,21 @@ function populateScarNames() {
     const o=el("option");o.value=name;o.label=fmt(n)+" warnings";return o;
   }));
 }
+function setArchiveFiltersOpen(open) {
+  $("archive-filters").hidden=!open;
+  $("archive-filter-toggle").setAttribute("aria-expanded",String(open));
+  updateWorkspaceStart();
+}
+function updateWorkspaceStart() {
+  const grid=document.querySelector(".workspace-grid");
+  if(!grid)return;
+  const top=Math.round(grid.getBoundingClientRect().top+window.scrollY);
+  if(top>=0&&top<3000)document.documentElement.style.setProperty("--workspace-start",top+"px");
+}
 function renderArchiveFilters() {
+  const active=!!(state.from||state.to||state.scar);
+  $("archive-filter-toggle").classList.toggle("has-filters",active);
+  $("archive-filter-toggle-text").textContent=active?"Date / burn scar filters · active":"Date / burn scar filters";
   if(state.meta) $("legend-years").textContent=legendPeriod();
   $("selection-status").textContent=state.meta?fmt(state.scopeFeatures.length)+(state.scopeFeatures.length===1?" selected warning · ":" selected warnings · ")+selectionPeriod()+(state.scar?" · "+state.scar:""):"Loading archive…";
   $("fit-selection").disabled=!state.scopeFeatures.some(f=>f.geometry);
@@ -1932,6 +1944,7 @@ addEventListener("popstate", () => {
   if (filterChanged) {
     for (const k of ["weather","from","to","scar"]) state[k]=settings[k];
     syncArchiveInputs();
+    if(state.from||state.to||state.scar)setArchiveFiltersOpen(true);
     prepareWeatherArchive();
     buildMapLayers();
   } else if (colorChanged) applyColor();
@@ -2028,6 +2041,12 @@ $("method-dialog").addEventListener("click", (e) => {
 });
 Object.assign(state, readPageSettings());
 syncArchiveInputs();
+setArchiveFiltersOpen(!!(state.from||state.to||state.scar));
+$("archive-filter-toggle").addEventListener("click",()=>setArchiveFiltersOpen($("archive-filters").hidden));
+const workspaceObserver=new ResizeObserver(updateWorkspaceStart);
+workspaceObserver.observe(document.querySelector(".masthead"));
+workspaceObserver.observe($("archive-error"));
+window.addEventListener("resize",updateWorkspaceStart);
 $("toggle-perimeters").checked=!!state.perimeters;
 $("toggle-perimeters").addEventListener("change",()=>{state.perimeters=$("toggle-perimeters").checked?"1":""; renderFireLayer(); applyMapLayers();writePageSettings();});
 $("archive-filters").addEventListener("submit",e=>{e.preventDefault();applyArchiveInputs();});

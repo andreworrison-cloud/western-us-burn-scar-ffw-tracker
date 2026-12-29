@@ -1791,3 +1791,18 @@ dialog p {
   #fire-map-status,#ffe-map-status{display:inline}
   .map-note .text-btn{flex:none;white-space:nowrap}
 }
+
+/* Keep the original overview visible above the fold; advanced historical filters
+   stay available on demand without changing the map's geography or data. */
+.archive-filter-toggle{display:inline-flex;align-items:center;gap:7px;min-height:29px;padding:4px 10px;border:1px solid #38516c;border-radius:5px;background:#142237;color:#cfe3f5;font:650 .74rem/1.2 "DM Sans",sans-serif;white-space:nowrap}
+.archive-filter-toggle:hover,.archive-filter-toggle:focus-visible,.archive-filter-toggle[aria-expanded=true]{border-color:var(--cyan);color:#9ae5ff}
+.archive-filter-toggle.has-filters{border-color:#42cffa;color:#8bdcf8;background:#19384f}
+.archive-filter-toggle .filter-chevron{color:#89bedc}
+.archive-filter-toggle[aria-expanded=true] .filter-chevron{transform:rotate(180deg)}
+@media(min-width:801px){
+  .workspace-grid{height:clamp(530px,calc(100dvh - var(--workspace-start,265px)),1100px)}
+  .heat-panel{gap:7px}
+  .heat-readout{flex-basis:4.9rem;padding:5px 8px;gap:2px}
+  #panel-heat:has(#heat-year[aria-pressed=true]) .heat-readout{flex-basis:5.75rem}
+  .year-coverage{margin:0 0 2px}
+}
