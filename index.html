@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
     <link rel="stylesheet" href="./styles.css?v=split7" />
     <script defer src="./vendor/leaflet/leaflet.js"></script>
-    <script type="module" src="./app.js?v=split7"></script>
+    <script type="module" src="./app.js?v=results8"></script>
   </head>
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -163,7 +163,7 @@
             <label class="scar-name-filter">Burn scar name<input id="scar-search" type="search" list="scar-options" placeholder="e.g. Bridge, Cameron Peak" maxlength="150" autocomplete="off"><datalist id="scar-options"></datalist></label>
             <button type="submit" class="archive-apply">Apply</button>
             <button type="button" id="clear-archive-filters" class="small-btn">Clear</button>
-            <button type="button" id="fit-selection" class="small-btn" disabled>Zoom to results</button>
+            <button type="button" id="fit-selection" class="small-btn" title="Fit the selected region or filtered warning polygons to the map" disabled>Zoom to results</button>
             <div id="selection-status" class="selection-status" role="status"></div>
             <span class="live-filter-note">Date/name filters apply to archive only; live NWS alerts stay current.</span>
             </form>
