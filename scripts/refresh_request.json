@@ -1,4 +1,4 @@
 {
-  "requested_utc": "2026-12-29T10:20:42Z",
-  "reason": "Delayed IEM archive heartbeat; last successful check 2026-12-29T08:21:00Z, exceeding 75 minutes."
+  "requested_utc": "2026-12-29T13:20:43Z",
+  "reason": "Delayed IEM archive heartbeat; last successful check 2026-12-29T11:21:00Z exceeds 75 minutes."
 }
