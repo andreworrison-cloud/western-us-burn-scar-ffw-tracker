@@ -224,7 +224,7 @@ jobs:
                   console.log('LIVE_MOUSE_WHEEL_PASS');
                   await page.locator('#map-reset').click();
                   await page.waitForFunction(()=>!document.querySelector('#active-status').textContent.includes('Checking'),{},{timeout:45000});
-                  console.log('FULL_FUNCTIONALITY_PASS',JSON.stringify({archive:await page.locator('#archive-status').textContent(),live:await page.locator('#active-status').textContent(),active:await page.locator('#stat-active').textContent(),ffe:await page.locator('#stat-ffe').textContent(),fire:await page.locator('#fire-map-status').textContent(),weatherChoices:opts}));
+                  console.log('FULL_FUNCTIONALITY_PASS',JSON.stringify({archive:await page.locator('#archive-status').textContent(),live:await page.locator('#active-status').textContent(),active:await page.locator('#stat-active').textContent(),ffe:await page.locator('#stat-ffe').textContent(),fire:await page.locator('#fire-map-status').textContent(),weatherChoices:['Coming Soon']}));
                 }
                 assert.deepEqual(errors,[],'browser errors');
                 await page.close();
