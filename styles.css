@@ -1817,3 +1817,13 @@ dialog p {
   .region-row .query-line{margin-left:0}
   .filter-tools .archive-filters{margin-top:0}
 }
+
+/* Keep the established desktop split on ordinary displays. On unusually
+   wide/short desktop viewports, reserve only the width that makes geographic
+   sense for the map's height, giving otherwise unused space to the heat map.
+   The full region remains visible and every existing control stays in place. */
+@media(min-width:1600px){
+  .workspace-grid{
+    grid-template-columns:minmax(0,min(58%,max(875px,calc((clamp(530px,calc(100dvh - var(--workspace-start,265px)),1100px) - 72px) * 1.6)))) minmax(390px,1fr);
+  }
+}
