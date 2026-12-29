@@ -436,7 +436,7 @@ function setupMap() {
   new ResizeObserver(() => {
     cancelAnimationFrame(fitFrame);
     fitFrame = requestAnimationFrame(() => {
-      if (regionViewPinned) fitRegion();
+      if (regionViewPinned && !document.querySelector(".workspace-grid").classList.contains("is-resizing")) fitRegion();
       else map.invalidateSize({pan:true,animate:false});
     });
   }).observe($("map"));
@@ -1630,6 +1630,97 @@ function populateScarNames() {
     const o=el("option");o.value=name;o.label=fmt(n)+" warnings";return o;
   }));
 }
+function setupWorkspaceDivider() {
+  const grid = document.querySelector(".workspace-grid");
+  const divider = $("workspace-divider");
+  if (!grid || !divider) return;
+  const desktop = window.matchMedia("(min-width:801px)");
+  const storageKey = "burn-scar-tracker-map-split";
+  const defaultSplit = 56;
+  let preferred = defaultSplit, pointer = null;
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (saved !== null && Number.isFinite(Number(saved)))
+      preferred = Math.max(35, Math.min(70, Number(saved)));
+  } catch {}
+  const limits = () => {
+    const width = grid.getBoundingClientRect().width;
+    return [Math.max(35, 350 / width * 100), Math.min(70, (width - 400) / width * 100)];
+  };
+  const apply = () => { grid.style.setProperty("--map-split", preferred + "%"); };
+  const syncAria = () => {
+    if (!desktop.matches) return;
+    const [min, max] = limits();
+    const now = $("map-panel").getBoundingClientRect().width / grid.getBoundingClientRect().width * 100;
+    divider.setAttribute("aria-valuemin", String(Math.floor(min)));
+    divider.setAttribute("aria-valuemax", String(Math.ceil(max)));
+    divider.setAttribute("aria-valuenow", String(Math.round(now)));
+    divider.setAttribute("aria-valuetext", Math.round(now) + "% map width");
+  };
+  const setSplit = (value, save = false) => {
+    if (!desktop.matches) return;
+    const [min, max] = limits();
+    preferred = Math.max(min, Math.min(max, value));
+    apply();
+    syncAria();
+    if (save) persist();
+  };
+  const persist = () => {
+    try { localStorage.setItem(storageKey, String(preferred)); } catch {}
+  };
+  const finishDrag = () => {
+    if (pointer === null) return;
+    const id = pointer;
+    pointer = null;
+    grid.classList.remove("is-resizing");
+    if (divider.hasPointerCapture(id)) divider.releasePointerCapture(id);
+    persist();
+    if (map) {
+      if (regionViewPinned) fitRegion();
+      else map.invalidateSize({pan:true,animate:false});
+    }
+    syncAria();
+  };
+  const reset = () => {
+    preferred = defaultSplit;
+    apply();
+    syncAria();
+    persist();
+  };
+  divider.addEventListener("pointerdown", e => {
+    if (!desktop.matches || e.button !== 0 || pointer !== null) return;
+    e.preventDefault();
+    divider.focus({preventScroll:true});
+    pointer = e.pointerId;
+    grid.classList.add("is-resizing");
+    divider.setPointerCapture(pointer);
+  });
+  divider.addEventListener("pointermove", e => {
+    if (e.pointerId !== pointer) return;
+    const rect = grid.getBoundingClientRect();
+    setSplit((e.clientX - rect.left - divider.offsetWidth / 2) / rect.width * 100);
+  });
+  for (const event of ["pointerup", "pointercancel", "lostpointercapture"])
+    divider.addEventListener(event, e => { if (e.pointerId === pointer) finishDrag(); });
+  divider.addEventListener("dblclick", reset);
+  divider.addEventListener("keydown", e => {
+    if (!desktop.matches) return;
+    const current = $("map-panel").getBoundingClientRect().width / grid.getBoundingClientRect().width * 100;
+    const [min, max] = limits();
+    const step = e.shiftKey ? 5 : 2;
+    if (e.key === "ArrowLeft") setSplit(current - step, true);
+    else if (e.key === "ArrowRight") setSplit(current + step, true);
+    else if (e.key === "Home") setSplit(min, true);
+    else if (e.key === "End") setSplit(max, true);
+    else if (e.key === "Enter") reset();
+    else return;
+    e.preventDefault();
+  });
+  desktop.addEventListener("change", () => { if (!desktop.matches) finishDrag(); syncAria(); });
+  new ResizeObserver(syncAria).observe(grid);
+  apply();
+  syncAria();
+}
 function updateWorkspaceStart() {
   const grid=document.querySelector(".workspace-grid");
   if(!grid)return;
@@ -2080,6 +2171,7 @@ $("method-dialog").addEventListener("click", (e) => {
 });
 Object.assign(state, readPageSettings());
 syncArchiveInputs();
+setupWorkspaceDivider();
 updateWorkspaceStart();
 const workspaceObserver=new ResizeObserver(updateWorkspaceStart);
 workspaceObserver.observe(document.querySelector(".masthead"));

@@ -1818,12 +1818,30 @@ dialog p {
   .filter-tools .archive-filters{margin-top:0}
 }
 
-/* Keep the established desktop split on ordinary displays. On unusually
-   wide/short desktop viewports, reserve only the width that makes geographic
-   sense for the map's height, giving otherwise unused space to the heat map.
-   The full region remains visible and every existing control stays in place. */
-@media(min-width:1600px){
+/* Desktop-only resizable workspace. The established map fit logic handles the
+   new viewport width; mobile keeps the existing stacked map and analytics. */
+.workspace-divider{display:none}
+@media(min-width:801px){
   .workspace-grid{
-    grid-template-columns:minmax(0,min(58%,max(875px,calc((clamp(530px,calc(100dvh - var(--workspace-start,265px)),1100px) - 72px) * 1.6)))) minmax(390px,1fr);
+    --map-split:56%;
+    grid-template-columns:minmax(0,clamp(350px,var(--map-split),calc(100% - 400px))) 10px minmax(390px,1fr);
   }
+  .workspace-divider{
+    display:block;position:relative;min-width:0;align-self:stretch;
+    background:#111f32;border-inline:1px solid #293d55;cursor:col-resize;
+    touch-action:none;user-select:none;z-index:3;outline:none;
+  }
+  .workspace-divider::before{
+    content:"";position:absolute;left:50%;top:50%;width:4px;height:42px;
+    transform:translate(-50%,-50%);border-radius:3px;
+    background:repeating-linear-gradient(to bottom,#81a6c1 0 3px,transparent 3px 7px);
+  }
+  .workspace-divider:hover,.workspace-divider:focus-visible,.workspace-grid.is-resizing .workspace-divider{
+    background:#24445c;border-color:#43c9ff;
+  }
+  .workspace-divider:hover::before,.workspace-divider:focus-visible::before,.workspace-grid.is-resizing .workspace-divider::before{
+    background:repeating-linear-gradient(to bottom,#43c9ff 0 3px,transparent 3px 7px);
+  }
+  .workspace-grid.is-resizing,.workspace-grid.is-resizing *{cursor:col-resize!important;user-select:none!important}
+  .analysis{border-left:0}
 }

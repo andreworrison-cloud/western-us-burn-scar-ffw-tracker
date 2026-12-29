@@ -11,9 +11,9 @@
     <title>Western U.S. Burn-Scar Flash Flood Warning Tracker</title>
     <link rel="icon" href="./assets/mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
-    <link rel="stylesheet" href="./styles.css?v=mapfit5" />
+    <link rel="stylesheet" href="./styles.css?v=split7" />
     <script defer src="./vendor/leaflet/leaflet.js"></script>
-    <script type="module" src="./app.js?v=mapfit6"></script>
+    <script type="module" src="./app.js?v=split7"></script>
   </head>
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -242,7 +242,7 @@
                 ><input id="toggle-archive" type="checkbox" checked /><i></i
                 >Warning polygons <b></b
               ></label>
-              <label class="map-toggle fire-toggle" title="Show wildfire perimeters matched to selected warnings"><input id="toggle-perimeters" type="checkbox"><i></i>Fire perimeters <b></b></label>
+              <label class="map-toggle fire-toggle" title="Show wildfire perimeters from MTBS / WFIGS matched to selected warnings"><input id="toggle-perimeters" type="checkbox"><i></i>Burn Scar Perimeters <b></b></label>
               <label class="map-toggle ffe-toggle" title="Show first confirmed Flash Flood Emergency declaration footprints"><input id="toggle-ffe" type="checkbox"><i></i>Historical FFEs <b></b></label>
             </div>
             <details class="layer-menu" id="layer-menu">
@@ -308,6 +308,9 @@
             </button>
           </div>
         </section>
+        <div id="workspace-divider" class="workspace-divider" role="separator" aria-orientation="vertical"
+          aria-label="Resize map and analytics panels" aria-controls="map-panel analytics" aria-valuemin="35" aria-valuemax="70"
+          aria-valuenow="56" tabindex="0" title="Drag to resize the panels; double-click to reset to 56/44. Arrow keys also resize."></div>
         <section class="analysis" id="analytics" aria-label="Warning analytics">
           <div id="active-banner" class="alert-banner" hidden></div>
           <div class="tabs" role="tablist" aria-label="Analysis views">
