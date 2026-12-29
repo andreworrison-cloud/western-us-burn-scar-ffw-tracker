@@ -1,0 +1,73 @@
+name: One-time compact tracker viewport verification
+on:
+  push:
+    branches: [qa/compact-viewport-20261229]
+    paths: ['.github/workflows/one-time-compact-qa.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install browser test dependency
+        run: npm install --no-save --no-package-lock playwright
+      - name: Verify published layout and filter functionality
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          import assert from 'node:assert/strict';
+          const base='https://andreworrison-cloud.github.io/western-us-burn-scar-ffw-tracker/';
+          for(let attempt=0;attempt<30;attempt++){
+            const r=await fetch(base+'?qa='+Date.now(),{signal:AbortSignal.timeout(15000)});
+            if (r.ok && (await r.text()).includes('styles.css?v=layout3')) break;
+            if (attempt===29) throw Error('Compact layout publication not yet available');
+            await new Promise(r=>setTimeout(r,5000));
+          }
+          const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
+          try {
+            for(const [width,height] of [[1906,949],[1440,900],[1366,768],[390,844]]){
+              const page=await browser.newPage({viewport:{width,height}});
+              await page.goto(base+'?view=heat',{waitUntil:'domcontentloaded',timeout:45000});
+              await page.locator('#heat-table table').waitFor({state:'visible',timeout:50000});
+              await page.waitForFunction(()=>getComputedStyle(document.documentElement).getPropertyValue('--workspace-start').trim().length>0);
+              await page.waitForTimeout(300);
+              const layout=await page.evaluate(()=>{
+                const box=s=>{const r=document.querySelector(s).getBoundingClientRect();return {w:Math.round(r.width),h:Math.round(r.height),top:Math.round(r.top),bottom:Math.round(r.bottom)}};
+                return {workspace:box('.workspace-grid'),map:box('#map'),heat:box('#heat-table'),readout:box('#heat-readout'),filtersHidden:document.querySelector('#archive-filters').hidden,viewWidth:document.documentElement.scrollWidth,backgrounds:document.querySelectorAll('.background-choices input').length,tabCount:document.querySelectorAll('.tabs [role=tab]').length};
+              });
+              assert(layout.filtersHidden,'Date filter form not collapsed by default');
+              if(width>=1440){assert(layout.workspace.top<310,'Header too tall');assert(layout.workspace.bottom<=height+3,'Default dashboard still extends below viewport');assert(layout.readout.h<=82,'Heat readout too tall');}
+              if(width===1906){assert(layout.map.h>=570,'Map too short');assert(layout.heat.h>=285,'Heat table too short');}
+              assert(layout.viewWidth<=width+2,'Excess page horizontal overflow');
+              assert(layout.backgrounds===4 && layout.tabCount===5,'Missing existing functionality');
+              console.log('COMPACT_LAYOUT_PASS '+width+'x'+height+' '+JSON.stringify(layout));
+              if(width===1906){
+                await page.locator('#archive-filter-toggle').click();
+                assert(await page.locator('#archive-filters').isVisible(),'Filters did not open');
+                await page.locator('#archive-from').fill('2024-07-20');
+                await page.locator('#archive-to').fill('2024-07-20');
+                await page.locator('#scar-search').fill('South Fork');
+                await page.locator('#archive-filters button[type=submit]').click();
+                await page.waitForFunction(()=>document.querySelector('#selection-status').textContent.includes('3 selected warnings'));
+                assert.match(await page.locator('#archive-filter-toggle-text').innerText(),/active/);
+                await page.locator('#archive-filter-toggle').click();
+                assert(!(await page.locator('#archive-filters').isVisible()),'Filters did not close');
+                await page.locator('#tab-ffe').click();
+                await page.waitForFunction(()=>document.querySelector('#stat-ffe').textContent.includes('3 confirmed FFEs'));
+                await page.locator('#archive-filter-toggle').click();
+                await page.locator('#clear-archive-filters').click();
+                await page.waitForFunction(()=>document.querySelector('#selection-status').textContent.includes('3,586 selected warnings'));
+                await page.locator('#archive-filter-toggle').click();
+                await page.locator('#tab-wfo').click();
+                await page.locator('#panel-wfo table').waitFor({state:'visible'});
+                await page.locator('#tab-age').click();
+                assert(await page.locator('#panel-age').isVisible());
+                console.log('COMPACT_FILTER_AND_ANALYTICS_PASS');
+              }
+              await page.close();
+            }
+          } finally {await browser.close();}
+          JS
