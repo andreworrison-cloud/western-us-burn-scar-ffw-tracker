@@ -1089,7 +1089,7 @@ input[type="checkbox"] {
 }
 .season-cards {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 7px;
 }
 .season-card {
@@ -1103,6 +1103,11 @@ input[type="checkbox"] {
   border-color: #275975;
   background: #102c42;
   color: #86dbff;
+}
+.season-card.spring {
+  border-color: #59477c;
+  background: #251f3b;
+  color: #c1b3ff;
 }
 .season-card div {
   display: flex;
@@ -1672,6 +1677,10 @@ dialog p {
 .season-card.cool .season-leaders button {
   background: #19445c;
   color: #a6e8ff;
+}
+.season-card.spring .season-leaders button {
+  background: #443762;
+  color: #ded5ff;
 }
 .season-leaders button:hover {
   text-decoration: underline;

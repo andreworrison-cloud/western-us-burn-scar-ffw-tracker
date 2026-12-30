@@ -1086,8 +1086,8 @@ function renderHeat() {
   $("heat-detail-body").textContent = monthly
     ? "Hover or select a cell for its share, seasonal weather context and latest warning. Click to pin."
     : "Explore each year’s warning share and busiest months. Click to pin. The current year is partial.";
-  for (const id of ["summer", "cool"]) {
-    const season = seasons.find((s) => s.id === id);
+  for (const season of seasons) {
+    const { id } = season;
     const windowCount = (row) =>
       season.months.reduce((sum, month) => sum + row.monthly[month - 1], 0);
     const n = windowCount(total);
